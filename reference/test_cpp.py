@@ -67,6 +67,9 @@ class CppWire(unittest.TestCase):
     def test_wireless(self):
         self.run_cpp(["wire.cpp", "control.cpp", "test_wireless.cpp", "-lcrypto"])
 
+    def test_persistent_storage(self):
+        self.run_cpp(["wire.cpp", "control.cpp", "test_storage.cpp", "-lcrypto"])
+
     def test_pairing(self):
         self.run_cpp(["test_pairing.cpp", "-lcrypto"])
 

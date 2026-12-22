@@ -34,6 +34,18 @@ The [host utility](reference/pair.py) generates fresh random bytes using Python 
 
 **Bench limits.** Local serial access is trusted and can reconfigure the device. Serial provisioning is plaintext. Use only directly attached trusted ports without console recording. This profile does not enable encrypted NVS or secure boot. Physical flash access, cloned records and rollback are outside its protections. Revocation is a logical update, not secure flash erasure. Review storage protection, key rotation, recovery and physical confirmation before deployment.
 
+## Power loss and recovery
+
+The experimental pairing and wireless images must use the same storage revision. Both use one 111-byte NVS value at `rr_pair/identity`. The first 103 bytes hold the version 1 pairing record. A little-endian 32-bit epoch follows, then a little-endian CRC-32/ISO-HDLC over the preceding 107 bytes. This detects accidental corruption. A valid older snapshot can still pass the checksum.
+
+The previous 103-byte blob and separate epoch are **incompatible**. Startup rejects the old blob because the device cannot infer a safe counter from the pairing record alone. Use freshly provisioned test devices with matching images. There is no automatic migration or erase. If the entire value is absent, startup generates an unpaired identity without retaining any old keys.
+
+Every update writes the complete value, commits and reads it back before reporting success. A wireless boot must reserve a new epoch before enabling peer communication. Rebinding retains the counter. Exhaustion blocks wireless startup. Storage errors halt the operation.
+
+An interruption before confirmation can leave either complete record. A lost acknowledgement of revocation is inconclusive. Keep both devices isolated, inspect both bindings after restart, repeat any unconfirmed revocation and provision fresh keys before resuming. Never restore an old flash snapshot to recover a counter.
+
+The [host tests](reference/cpp/test_storage.cpp) reconstruct each endpoint from simulated durable bytes. They cover failed writes, commit errors with either outcome, failed and mismatched readback, single-bit damage, partial counter updates, exhaustion and old command replay. The model assumes a successful commit is durable. It does not model flash wear, actual NVS recovery or brownout timing.
+
 ## Diagnostic exchange
 
 Both endpoints use encrypted ESP-NOW unicast on channel 1 with the bound station address. The [adapter](reference/esp-idf/railruntime_pairing/bench.cpp) uses ESP-IDF's PSA Crypto implementation. The additional application proof checks possession of the independent pairing key. See [ESP-NOW security](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/network/esp_now.html) and [NVS storage](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/storage/nvs_flash.html).

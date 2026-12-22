@@ -9,16 +9,6 @@ namespace {
 using Radio = pairing::transport::Link<Frame>;
 using pairing::transport::Mac;
 
-bool reserve(nvs_handle_t handle, std::uint32_t& epoch) {
-    std::uint32_t previous = 0;
-    const auto status = nvs_get_u32(handle, "epoch", &previous);
-    if ((status != ESP_OK && status != ESP_ERR_NVS_NOT_FOUND) || previous == UINT32_MAX)
-        return false;
-    return nvs_set_u32(handle, "epoch", previous + 1) == ESP_OK &&
-           nvs_commit(handle) == ESP_OK &&
-           nvs_get_u32(handle, "epoch", &epoch) == ESP_OK && epoch == previous + 1;
-}
-
 void send(const Record& r, Mac& mac, const Outbound& packet) {
     if (!packet) return;
     Frame out{};
@@ -84,7 +74,7 @@ void run(pairing::Role role) {
     Mac mac;
     std::uint32_t epoch{};
     if (!pairing::transport::start(role, store, record) || !record.paired() ||
-        !reserve(store.handle, epoch) || !Radio::connect(record, mac)) {
+        !store.reserve(record, epoch) || !Radio::connect(record, mac)) {
         std::puts("RR OFFLINE: check pairing, storage and radio");
         return;
     }

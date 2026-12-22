@@ -18,6 +18,8 @@ The [desktop bench](reference/bench/README.md) compares local decoder state, ack
 Host tests inject selective loss, delayed packets and corrupted frames and check watchdog expiry and recovery without physical outputs.
 The [seeded stress test](reference/bench/README.md#randomized-radio-stress-test) combines loss, duplication, reordering and endpoint reboots with checks for stale commands after recovery.
 
+The [storage tests](PAIRING.md#power-loss-and-recovery) exercise interrupted updates and reboot recovery against the same storage logic used by both ESP-IDF profiles.
+
 ## Next
 
 - Verify pairing and revocation across power cycles, interrupted writes and console resets on isolated boards. Review key storage and provisioning and test both ends of the wireless simulation without motor hardware.

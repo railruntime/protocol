@@ -44,7 +44,7 @@ The cab emits one `RR TEL` line per accepted sample. It reports `RR TEL unknown`
 
 Each datagram has 126 bytes. The first four are ASCII RW, version 1 and the length of the [inner control datagram](WIRE.md). The next 90 hold that datagram followed by zero padding. The final 32 hold HMAC-SHA-256 over all preceding 94 bytes using the provisioned proof key. The pairing probe uses a distinct prefix and length. Radio encryption uses the saved ESP-NOW peer key. Only accept the expected station address, exact frame size, valid tag, canonical padding, matching logical IDs and a valid inner message. The receiver then checks command authority, tickets and reply correlation separately.
 
-Before starting the radio peer, each device reserves a new nonzero 32-bit epoch in NVS and reads it back. The decoder uses it as its boot identifier. The cab uses it as the upper half of request IDs and reserves the last ID in the range for Stop. A clock or counter fault requires recovery. A previously signed offer can be replayed to a freshly restarted cab. An offer alone cannot start motion, and a new claim requires a matching reply for the new request ID.
+The [combined pairing record](PAIRING.md#power-loss-and-recovery) replaces the separate epoch key. Build both profiles from the same protocol revision. Before starting the radio peer, each device reserves a new nonzero 32-bit epoch in NVS and reads it back. The decoder uses it as its boot identifier. The cab uses it as the upper half of request IDs and reserves the last ID in the range for Stop. A clock or counter fault requires recovery. A previously signed offer can be replayed to a freshly restarted cab. An offer alone cannot start motion, and a new claim requires a matching reply for the new request ID.
 
 ## Limits
 
