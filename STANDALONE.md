@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 # Standalone control review
 
 Draft for throttle and decoder review. No encoding, timing value or radio transport is fixed. Run each future scenario with the server and hub absent.
