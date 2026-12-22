@@ -1,14 +1,51 @@
 # SPDX-License-Identifier: GPL-3.0-only
 from contextlib import ExitStack
 from io import BytesIO
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+import hmac
+import json
+import threading
 import time
 import unittest
 from unittest.mock import patch
 
-from bench.app import Bench
+from bench.app import Bench, Handler
 
 
 class Desktop(unittest.TestCase):
+    def test_monitor_endpoint(self):
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            server.host = f"127.0.0.1:{server.server_port}"
+            server.instance = "1" * 32
+            server.bench = Bench(True)
+            server.monitor_key = b""
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                nonce = "d" * 32
+                def fetch(challenge):
+                    conn = HTTPConnection(server.host, timeout=2)
+                    try:
+                        conn.request("GET", "/observation", headers={"X-Rail-Challenge": challenge})
+                        response = conn.getresponse()
+                        return response.status, response.getheader("X-Rail-Proof"), response.read()
+                    finally:
+                        conn.close()
+                self.assertEqual(fetch(nonce)[0], 404)
+                server.monitor_key = b"x" * 32
+                self.assertEqual(fetch("bad")[0], 400)
+                code, proof, body = fetch(nonce)
+                self.assertEqual(code, 200)
+                expected = hmac.digest(server.monitor_key, nonce.encode() + body, "sha256")
+                self.assertEqual(proof, expected.hex())
+                observation = json.loads(body)
+                self.assertNotIn("events", observation)
+                self.assertEqual(observation["instance"], server.instance)
+            finally:
+                server.shutdown()
+                thread.join()
+
     def test_source_and_expiry(self):
         b = Bench(False)
         line = "RR TEL boot=2 seq=40 session=1 demand=-500 motion=2 trip=0"

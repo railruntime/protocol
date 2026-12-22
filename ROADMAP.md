@@ -22,6 +22,8 @@ The [storage tests](PAIRING.md#power-loss-and-recovery) exercise interrupted upd
 
 The [diagnostics panel](reference/bench/README.md#device-diagnostics) records boot causes, communication counters and startup faults in desktop traces.
 
+A signed loopback observation endpoint lets a local server monitor the simulated bench without receiving control privileges.
+
 ## Next
 
 - Compare wired reset reasons and counters with observed resets, dropped traffic and storage failures on isolated boards.

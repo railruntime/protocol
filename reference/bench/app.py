@@ -5,6 +5,8 @@ from collections import deque
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import hmac
+import secrets
 import os
 from pathlib import Path
 import re
@@ -256,6 +258,24 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Host") != self.server.host:
             return self.send_error(403)
+        if self.path == "/observation" and self.server.monitor_key:
+            challenge = self.headers.get("X-Rail-Challenge", "")
+            if not re.fullmatch("[0-9a-f]{32}", challenge):
+                return self.send_error(400)
+            state = self.server.bench.snapshot()
+            observation = {key: state[key] for key in ("sample", "age", "diagnostics", "link")}
+            observation.update(instance=self.server.instance,
+                               ready=bool(state["decoder"] and state["cab"]),
+                               trip=bool(state["decoder"] and state["decoder"]["trip"]))
+            data = json.dumps(observation).encode()
+            proof = hmac.digest(self.server.monitor_key, challenge.encode() + data, "sha256")
+            self.send_response(200)
+            self.send_header("X-Rail-Proof", proof.hex())
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
         if self.path == "/state":
             return self.respond(json.dumps(self.server.bench.snapshot()).encode())
         files = {"/": ("index.html", "text/html"), "/bench.css": ("bench.css", "text/css"),
@@ -294,10 +314,18 @@ def main():
     if bool(args.decoder) != bool(args.throttle) or (args.decoder and args.decoder == args.throttle):
         parser.error("Specify two distinct serial ports or neither.")
     with ExitStack() as stack:
-        server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", args.port), Handler))
+        server = stack.enter_context(ThreadingHTTPServer(
+            ("127.0.0.1", args.port), Handler, bind_and_activate=False))
+        server.server_bind()
         server.host = f"127.0.0.1:{server.server_port}"
+        key = os.environ.pop("RAILRUNTIME_BENCH_KEY", "") if not args.decoder else ""
+        if key and not re.fullmatch("[0-9a-f]{64}", key):
+            parser.error("RAILRUNTIME_BENCH_KEY must contain 64 lowercase hex characters")
+        server.monitor_key = bytes.fromhex(key)
+        server.instance = secrets.token_hex(16)
         server.bench = Bench(not args.decoder)
         server.bench.start(stack, args.decoder, args.throttle)
+        server.server_activate()
         url = "http://" + server.host
         print("RailRuntime bench", url, flush=True)
         if not args.no_browser:

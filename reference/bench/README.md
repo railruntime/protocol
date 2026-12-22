@@ -82,3 +82,9 @@ Use `--no-browser` to start without opening a tab or `--port 8766` to select ano
 This diagnostic has no login and assumes a trusted workstation. Any local process with access to it can operate the bench. Do not forward the port or expose it to a network. The web interface is not a physical emergency stop.
 
 The guide is [CC BY-SA 4.0](../../LICENSES/CC-BY-SA-4.0.txt). Application sources are [GPL-3.0-only](../LICENSE).
+
+## Optional server observation
+
+For a same-host simulated bench, set the same private `RAILRUNTIME_BENCH_KEY` (32 random bytes encoded as 64 lowercase hexadecimal characters) in the launcher and native Go server. See the [server setup guide](https://github.com/railruntime/server/blob/main/docs/bench.md). The endpoint is disabled without the key and in USB mode. The browser and simulator child process do not need this key.
+
+The server sends a fresh 16-byte nonce encoded as lowercase hexadecimal in the `X-Rail-Challenge` header of `GET /observation`. The bench returns a JSON snapshot and `X-Rail-Proof`, the lowercase hexadecimal HMAC-SHA-256 of the ASCII challenge followed by the exact response body, using the decoded key. The response carries a random process instance, console readiness, local trip, radio mode, diagnostics and optional verified sample with age in milliseconds. No command, pairing secret or free-form event text crosses this interface. This authenticates the observation to the polling server. Local processes can still read and operate the bench.
