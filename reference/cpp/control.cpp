@@ -32,12 +32,29 @@ bool same(const Command& a, const Command& b) noexcept {
 Decoder::Decoder(std::string_view id, Tick boot, Tick window) noexcept
     : id_(id), boot_(boot), window_(window) {}
 
-bool Decoder::configure(const FunctionProfile& profile) noexcept {
+std::uint8_t Decoder::functions() const noexcept {
+    std::uint8_t logical = 0;
+    for (std::size_t i = 0; i < routes_.size(); ++i)
+        if (profile_[i] >= 0 && (outputs_ & (1u << (routes_[i] - 1))))
+            logical |= static_cast<std::uint8_t>(1u << i);
+    return logical;
+}
+
+bool Decoder::configure(const FunctionProfile& profile, const OutputMap& routes) noexcept {
     if (demand_ || tripped_) return false;
     for (const int ms : profile)
         if (ms < -1 || (ms > 0 && ms < 100) || ms > 5000) return false;
+    unsigned used = 0;
+    for (std::size_t i = 0; i < routes.size(); ++i) {
+        if (routes[i] < 1 || routes[i] > 8) return false;
+        if (profile[i] < 0) continue;
+        const unsigned bit = 1u << (routes[i] - 1);
+        if (used & bit) return false;
+        used |= bit;
+    }
+    routes_ = routes;
     profile_ = profile;
-    functions_ = 0;
+    outputs_ = 0;
     return true;
 }
 
@@ -45,7 +62,7 @@ void Decoder::inhibit() noexcept {
     session_ = ticket_ = expires_ = deadline_ = 0;
     demand_ = 0;
     direction_ = 0;
-    functions_ = 0;
+    outputs_ = 0;
     peer_ = detail::Id{};
 }
 
@@ -63,7 +80,7 @@ void Decoder::advance(Tick now) noexcept {
     now_ = now;
     for (std::size_t i = 0; i < profile_.size(); ++i) {
         if (profile_[i] > 0 && now - started_[i] >= static_cast<Tick>(profile_[i]))
-            functions_ &= static_cast<std::uint8_t>(~(1u << i));
+            outputs_ &= static_cast<std::uint8_t>(~(1u << (routes_[i] - 1)));
     }
     if (ticket_ && now >= deadline_) inhibit();
 }
@@ -107,15 +124,15 @@ Result Decoder::apply(const Command& c, Peer peer, Motion feedback) noexcept {
     } else {
         if (!peer_.matches(peer.id) || c.session != session_) return Result::session;
         if (c.operation == Operation::function) {
-            // Bits 0–2 select the output. Bit 3 sets the desired state.
+            // Bits 0–2 select the logical slot. Bit 3 sets the desired state.
             const auto slot = static_cast<std::size_t>(c.demand & 7);
             if (profile_[slot] < 0) return Result::demand;
-            const auto mask = static_cast<std::uint8_t>(1u << slot);
+            const auto mask = static_cast<std::uint8_t>(1u << (routes_[slot] - 1));
             if (c.demand & 8) {
-                functions_ |= mask;
+                outputs_ |= mask;
                 started_[slot] = now_;
             } else {
-                functions_ &= static_cast<std::uint8_t>(~mask);
+                outputs_ &= static_cast<std::uint8_t>(~mask);
             }
         } else if (c.operation == Operation::drive) {
             if (c.demand) {

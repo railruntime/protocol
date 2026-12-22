@@ -108,8 +108,12 @@ class Desktop(unittest.TestCase):
                  for i in range(8)]
         data = dict(profile=slots, profileId=key, command="profile", actor=key,
                     revision=4, expires=int(time.time()*1000)+1000)
+        slots[0]["output"] = 3
+        for invalid in (True, 0, 9, 2):
+            with self.assertRaises(ValueError):
+                bench.apply_profile(data | {"profile": [slots[0] | {"output": invalid}, *slots[1:]]})
         bench.remote(data, "proof")
-        self.assertIn(b" 0 750 -1 0 0 0 0 0", bench.ports["host"].getvalue())
+        self.assertIn(b" 0 750 -1 0 0 0 0 0 3 2 3 4 5 6 7 8", bench.ports["host"].getvalue())
         self.assertIsNone(bench.profile)
         bench.parse("host", "RR PROFILE " + key)
         self.assertEqual(bench.profile, slots)

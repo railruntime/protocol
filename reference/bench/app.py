@@ -196,6 +196,7 @@ class Bench:
             if self.control and result["cab"] and result["decoder"]:
                 result["control"] = self.control.copy()
                 result["control"]["profileId"] = self.profile_id
+                result["control"]["outputMapping"] = True
                 result["profile"] = self.profile
                 if not signed:
                     result["control"].pop("actor")
@@ -207,15 +208,25 @@ class Bench:
         if not re.fullmatch("[a-f0-9]{64}", key) or not isinstance(slots, list) or len(slots) != 8:
             raise ValueError
         durations = []
-        for slot in slots:
+        channels = []
+        used = set()
+        for index, slot in enumerate(slots):
             ms = slot.get("pulseMs", 1000) if isinstance(slot, dict) else None
             if (type(ms) is not int or not 100 <= ms <= 5000 or
                     type(slot["pulse"]) is not bool or type(slot["enabled"]) is not bool or
                     not isinstance(slot["label"], str) or not 1 <= len(slot["label"].strip()) <= 24):
                 raise ValueError
+            channel = slot.get("output", index + 1)
+            if type(channel) is not int or not 1 <= channel <= 8:
+                raise ValueError
+            if slot["enabled"]:
+                if channel in used:
+                    raise ValueError
+                used.add(channel)
+            channels.append(str(channel))
             durations.append(str(-1 if not slot["enabled"] else ms if slot["pulse"] else 0))
         self.pending_profile = (key, slots)
-        line = f'profile {self.control["revision"]} {key} {" ".join(durations)}\n'.encode("ascii")
+        line = f'mapped-profile {self.control["revision"]} {key} {" ".join(durations + channels)}\n'.encode("ascii")
         if self.ports["host"].write(line) != len(line):
             raise OSError("short write")
 

@@ -27,17 +27,25 @@ static unsigned outputs(Link& l, Tick now) {
 static void custom_profile() {
     Link l;
     railruntime::control::FunctionProfile profile{250, 5000, 0, -1, 0, 0, 0, 0};
-    assert(l.decoder.configure(profile));
+    auto routes = railruntime::control::identity;
+    routes[0] = 8;
+    routes[7] = 1;
+    routes[2] = 4; // disabled slot 3 may share a channel
+    assert(l.decoder.configure(profile, routes));
     start(l);
     assert(!l.decoder.configure(profile)); // never remap while moving
     l.send("fn 0 1", 30);
     l.send("fn 1 1", 50);
     l.send("fn 2 1", 70);
-    assert(outputs(l, 279) == 7);
-    assert(outputs(l, 280) == 6);
+    assert(outputs(l, 279) == 7 && l.decoder.outputs() == 138);
+    assert(outputs(l, 280) == 6 && l.decoder.outputs() == 10);
     assert(outputs(l, 5049) == 6);
     assert(outputs(l, 5050) == 4);
     l.send("drive 0", 5051);
+    for (int invalid : {0, 2, 9}) {
+        routes[0] = invalid;
+        assert(!l.decoder.configure(profile, routes) && l.decoder.outputs() == 8);
+    }
     profile[0] = 99;
     assert(!l.decoder.configure(profile) && outputs(l, 5051) == 4);
     profile[0] = 5001;

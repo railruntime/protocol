@@ -189,7 +189,7 @@ function render(s) {
     button.disabled = button.hidden || !active || mask == null;
     button.title = (setting?.pulse ?? (slot === 2)) ? (setting?.pulseMs ?? 1000) + " ms pulse" : "Toggle";
     button.setAttribute("aria-pressed", mask == null ? "mixed" : String(on));
-    button.textContent = (setting?.label ?? outputs[slot]) + " · " + (mask == null ? "—" : on ? "On" : "Off");
+    button.textContent = (setting?.label ?? outputs[slot]) + " · OUT " + (setting?.output ?? slot + 1) + " · " + (mask == null ? "—" : on ? "On" : "Off");
   });
   $("functionNote").textContent = mask == null ? "Function state unknown" :
     s.profile ? "Reported by decoder · Locomotive profile" : "Reported by decoder · Whistle pulses for 1 s";

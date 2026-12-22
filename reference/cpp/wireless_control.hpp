@@ -84,10 +84,11 @@ public:
         return reply;
     }
 
-    bool configure(const control::FunctionProfile& profile) {
-        return decoder_.configure(profile);
+    bool configure(const control::FunctionProfile& profile, const control::OutputMap& routes = control::identity) {
+        return decoder_.configure(profile, routes);
     }
 
+    std::uint8_t outputs() const { return decoder_.outputs(); }
     int motor() const { return motor_; }
     bool inhibited() const { return decoder_.inhibited(); }
     bool tripped() const { return decoder_.tripped(); }

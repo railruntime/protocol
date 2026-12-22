@@ -14,6 +14,7 @@ int main() {
     std::optional<Link> endpoints;
     std::uint32_t epoch = 0;
     std::optional<railruntime::control::FunctionProfile> installed;
+    auto installed_routes = railruntime::control::identity;
     Reporter reporter;
     railruntime::simulation::Ownership control;
     const auto start = std::chrono::steady_clock::now();
@@ -34,7 +35,7 @@ int main() {
                 std::puts("RR STORAGE_ERROR");
             } else {
                 endpoints.emplace(++epoch);
-                if (installed) endpoints->decoder.configure(*installed);
+                if (installed) endpoints->decoder.configure(*installed, installed_routes);
             }
         }
         if (!endpoints) {
@@ -55,16 +56,19 @@ int main() {
             else continue;
             std::printf("RR LINK %s\n", mode.c_str());
         }
-        if (line.rfind("profile ", 0) == 0) {
-            std::istringstream input(line.substr(8));
+        if (line.rfind("mapped-profile ", 0) == 0) {
+            std::istringstream input(line.substr(15));
             Tick version{};
             std::string id;
             railruntime::control::FunctionProfile profile{};
             input >> version >> id;
             for (auto& slot : profile) input >> slot;
+            railruntime::control::OutputMap routes{};
+            for (auto& channel : routes) input >> channel;
             if (input && version == control.revision &&
-                radio.cab.display() != Display::uncertain && radio.decoder.configure(profile)) {
+                radio.cab.display() != Display::uncertain && radio.decoder.configure(profile, routes)) {
                 installed = profile;
+                installed_routes = routes;
                 ++control.revision;
                 std::printf("RR PROFILE %s\n", id.c_str());
                 next = now;
