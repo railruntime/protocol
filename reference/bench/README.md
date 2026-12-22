@@ -32,6 +32,24 @@ Start each run with a fresh offer, claim and 30% demand. Change the radio mode a
 
 The ten-second window is for manual simulation only. Run `python3 -B -m unittest discover -s reference -p test_cpp.py` from the protocol root for deterministic checks using the same link with explicit timestamps. These include a delayed drive at the watchdog deadline and stale commands after a local stop or trip. This does not model RF timing, braking distance or actual motor feedback.
 
+## Randomized radio stress test
+
+The standard host suite runs 2,000 repeatable sessions with seeds 1 through 2,000. For a longer run or a single replay, build from the protocol root with the same prerequisites as the desktop bench.
+
+```sh
+c++ -std=c++17 -O2 reference/bench/stress.cpp reference/cpp/wire.cpp reference/cpp/control.cpp -lcrypto -o /tmp/rr-stress
+/tmp/rr-stress 1 100000
+/tmp/rr-stress 42 1
+```
+
+Arguments are the first unsigned 32-bit seed and session count. A failed check prints its seed, virtual time and reason. Use that seed with count 1 on the same revision. This host test runs independently of the browser and USB consoles.
+
+Each trial starts with a confirmed 30% drive. The test queues signed commands, replies and telemetry on a shared virtual clock with 250 ms steps. About 10% of sends are lost and about a quarter of surviving sends get a second copy. Each copy travels for 1–3 steps or, in one draw out of six, 1–52 steps. Reordering counts arrivals behind a later send in the same direction. These distributions are synthetic.
+
+One random event interrupts each trial — local stop, fault trip, decoder reboot or throttle reboot. Reboots assume a fresh persisted boot ID or throttle epoch. A throttle reboot leaves previously sent commands in flight. The test independently tracks expected forward demand, ticket use, watchdog expiry and the trip latch. After draining traffic and waiting out supervision it checks a fresh claim at zero, replays the original drive and requires a new drive to move.
+
+Setup and final recovery use reliable delivery. These trials do not test clock drift, persistent storage failures, radio hardware, reverse transitions or physical stopping distance.
+
 ## With two boards
 
 First follow the [wireless simulation guide](../../WIRELESS.md). Both boards must have the matching wireless firmware, a saved pairing and **no motors attached**. Use the ESP-IDF Python environment with pySerial and substitute the actual UART console paths. Close other serial monitors first.

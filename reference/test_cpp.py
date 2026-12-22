@@ -54,6 +54,13 @@ class CppWire(unittest.TestCase):
                            cwd=ROOT / "cpp", check=True)
             return subprocess.check_output([runner], input=stdin).decode("ascii").splitlines()
 
+    def test_random_radio_sessions(self):
+        summary, = self.run_cpp(["wire.cpp", "control.cpp", "../bench/stress.cpp", "-lcrypto"])
+        counts = dict(item.split("=") for item in summary.split())
+        self.assertEqual(int(counts["sessions"]), 2000)
+        for key in ("lost", "duplicated", "reordered", "delivered"):
+            self.assertGreater(int(counts[key]), 0)
+
     def test_link_failures(self):
         self.run_cpp(["wire.cpp", "control.cpp", "../bench/test_link.cpp", "-lcrypto"])
 
