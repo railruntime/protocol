@@ -63,6 +63,17 @@ class Desktop(unittest.TestCase):
                 server.shutdown()
                 thread.join()
 
+    def test_simulated_levels(self):
+        b = Bench(True, True)
+        line = "RR TEL boot=2 seq=40 session=1 demand=0 motion=0 trip=0 functions=1 levels="
+        b.parse("host", line + "101" + "000" * 7)
+        self.assertIsNone(b.snapshot()["sample"])
+        b.parse("host", line + "000065" + "000" * 6)
+        self.assertEqual(b.snapshot()["sample"]["levels"], [0, 65, 0, 0, 0, 0, 0, 0])
+        b.parse("host", line.replace("seq=40", "seq=41") + "000" * 8)
+        self.assertEqual(b.snapshot()["sample"]["functions"], 1)
+        self.assertEqual(b.snapshot()["sample"]["levels"], [0] * 8)
+
     def test_source_and_expiry(self):
         b = Bench(False)
         line = "RR TEL boot=2 seq=40 session=1 demand=-500 motion=2 trip=0"
@@ -108,12 +119,16 @@ class Desktop(unittest.TestCase):
                  for i in range(8)]
         data = dict(profile=slots, profileId=key, command="profile", actor=key,
                     revision=4, expires=int(time.time()*1000)+1000)
-        slots[0]["output"] = 3
+        slots[0].update(behavior="alternate", partner=1, output=3, brightness=60, intervalMs=350)
+        for change in (dict(partner=2), dict(partner=3), dict(intervalMs=99), dict(brightness=101), dict(behavior="bad")):
+            with self.assertRaises(ValueError):
+                bench.apply_profile(data | {"profile": [slots[0] | change, *slots[1:]]})
         for invalid in (True, 0, 9, 2):
             with self.assertRaises(ValueError):
                 bench.apply_profile(data | {"profile": [slots[0] | {"output": invalid}, *slots[1:]]})
         bench.remote(data, "proof")
         self.assertIn(b" 0 750 -1 0 0 0 0 0 3 2 3 4 5 6 7 8", bench.ports["host"].getvalue())
+        self.assertIn(b" 4 60 350 1 ", bench.ports["host"].getvalue())
         self.assertIsNone(bench.profile)
         bench.parse("host", "RR PROFILE " + key)
         self.assertEqual(bench.profile, slots)

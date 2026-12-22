@@ -32,6 +32,13 @@ using OutputMap = std::array<int, 8>;
 inline constexpr OutputMap identity{1, 2, 3, 4, 5, 6, 7, 8};
 using FunctionProfile = std::array<int, 8>;
 
+enum Behavior { steady, forward_only, reverse_only, flash, alternate };
+struct Effect {
+    int mode = steady, brightness = 100, interval = 500, partner = 0;
+};
+using Effects = std::array<Effect, 8>;
+using Levels = std::array<int, 8>;
+
 class Decoder {
 public:
     Decoder(std::string_view id, Tick boot, Tick window) noexcept;
@@ -40,7 +47,8 @@ public:
 
     void advance(Tick now) noexcept;
     void inhibit() noexcept;
-    bool configure(const FunctionProfile& profile, const OutputMap& routes = identity) noexcept;
+    bool configure(const FunctionProfile& profile, const OutputMap& routes = identity,
+                   const Effects& effects = {}) noexcept;
     void trip() noexcept;
     void clear_trip() noexcept { tripped_ = false; }
     [[nodiscard]] Outbound authorize(Peer peer, Tick now) noexcept;
@@ -51,8 +59,9 @@ public:
     bool tripped() const noexcept { return tripped_; }
     bool exhausted() const noexcept { return exhausted_; }
     Tick session() const noexcept { return session_; }
-    std::uint8_t functions() const noexcept;
-    std::uint8_t outputs() const { return outputs_; }
+    std::uint8_t functions() const noexcept { return active_; }
+    Levels levels() const noexcept;
+    std::uint8_t outputs() const noexcept;
     Tick deadline() const noexcept { return deadline_; }
     std::int16_t demand() const noexcept { return demand_; }
 
@@ -64,7 +73,8 @@ private:
     std::int16_t demand_{};
     int direction_{};
     OutputMap routes_ = identity;
-    std::uint8_t outputs_{};
+    Effects effects_{};
+    std::uint8_t active_{};
     FunctionProfile profile_{0, 0, 1000, 0, 0, 0, 0, 0};
     std::array<Tick, 8> started_{};
     bool tripped_{}, exhausted_{};

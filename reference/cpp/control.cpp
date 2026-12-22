@@ -32,29 +32,61 @@ bool same(const Command& a, const Command& b) noexcept {
 Decoder::Decoder(std::string_view id, Tick boot, Tick window) noexcept
     : id_(id), boot_(boot), window_(window) {}
 
-std::uint8_t Decoder::functions() const noexcept {
-    std::uint8_t logical = 0;
-    for (std::size_t i = 0; i < routes_.size(); ++i)
-        if (profile_[i] >= 0 && (outputs_ & (1u << (routes_[i] - 1))))
-            logical |= static_cast<std::uint8_t>(1u << i);
-    return logical;
+// Logical buttons stay engaged through dark phases. No timer callback can
+// reassert an inhibited channel because all levels derive from active_.
+Levels Decoder::levels() const noexcept {
+    Levels result{};
+    for (std::size_t i = 0; i < routes_.size(); ++i) {
+        int channel = routes_[i];
+        if (profile_[i] < 0 || !(active_ & (1u << i))) continue;
+        const auto& e = effects_[i];
+        if ((e.mode == forward_only && direction_ < 0) ||
+            (e.mode == reverse_only && direction_ >= 0)) continue;
+        if ((e.mode == flash || e.mode == alternate) &&
+            ((now_ - started_[i]) / e.interval) % 2) {
+            if (e.mode == flash) continue;
+            channel = e.partner;
+        }
+        result[channel - 1] = e.brightness;
+    }
+    return result;
 }
 
-bool Decoder::configure(const FunctionProfile& profile, const OutputMap& routes) noexcept {
+std::uint8_t Decoder::outputs() const noexcept {
+    const auto values = levels();
+    std::uint8_t mask = 0;
+    for (std::size_t i = 0; i < values.size(); ++i)
+        if (values[i]) mask |= static_cast<std::uint8_t>(1u << i);
+    return mask;
+}
+
+bool Decoder::configure(const FunctionProfile& profile, const OutputMap& routes,
+                        const Effects& effects) noexcept {
     if (demand_ || tripped_) return false;
     for (const int ms : profile)
         if (ms < -1 || (ms > 0 && ms < 100) || ms > 5000) return false;
     unsigned used = 0;
     for (std::size_t i = 0; i < routes.size(); ++i) {
         if (routes[i] < 1 || routes[i] > 8) return false;
+        const auto& e = effects[i];
+        if (e.mode < steady || e.mode > alternate || e.brightness < 1 || e.brightness > 100 ||
+            e.interval < 100 || e.interval > 5000) return false;
+        if (e.mode == alternate ? (e.partner < 1 || e.partner > 8 || e.partner == routes[i])
+                                : e.partner != 0) return false;
         if (profile[i] < 0) continue;
+        if (e.partner) {
+            const unsigned other = 1u << (e.partner - 1);
+            if (used & other) return false;
+            used |= other;
+        }
         const unsigned bit = 1u << (routes[i] - 1);
         if (used & bit) return false;
         used |= bit;
     }
+    effects_ = effects;
     routes_ = routes;
     profile_ = profile;
-    outputs_ = 0;
+    active_ = 0;
     return true;
 }
 
@@ -62,7 +94,7 @@ void Decoder::inhibit() noexcept {
     session_ = ticket_ = expires_ = deadline_ = 0;
     demand_ = 0;
     direction_ = 0;
-    outputs_ = 0;
+    active_ = 0;
     peer_ = detail::Id{};
 }
 
@@ -80,7 +112,7 @@ void Decoder::advance(Tick now) noexcept {
     now_ = now;
     for (std::size_t i = 0; i < profile_.size(); ++i) {
         if (profile_[i] > 0 && now - started_[i] >= static_cast<Tick>(profile_[i]))
-            outputs_ &= static_cast<std::uint8_t>(~(1u << (routes_[i] - 1)));
+            active_ &= static_cast<std::uint8_t>(~(1u << i));
     }
     if (ticket_ && now >= deadline_) inhibit();
 }
@@ -127,12 +159,12 @@ Result Decoder::apply(const Command& c, Peer peer, Motion feedback) noexcept {
             // Bits 0–2 select the logical slot. Bit 3 sets the desired state.
             const auto slot = static_cast<std::size_t>(c.demand & 7);
             if (profile_[slot] < 0) return Result::demand;
-            const auto mask = static_cast<std::uint8_t>(1u << (routes_[slot] - 1));
+            const auto mask = static_cast<std::uint8_t>(1u << slot);
             if (c.demand & 8) {
-                outputs_ |= mask;
+                active_ |= mask;
                 started_[slot] = now_;
             } else {
-                outputs_ &= static_cast<std::uint8_t>(~mask);
+                active_ &= static_cast<std::uint8_t>(~mask);
             }
         } else if (c.operation == Operation::drive) {
             if (c.demand) {

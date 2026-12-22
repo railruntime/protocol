@@ -15,6 +15,7 @@ int main() {
     std::uint32_t epoch = 0;
     std::optional<railruntime::control::FunctionProfile> installed;
     auto installed_routes = railruntime::control::identity;
+    railruntime::control::Effects installed_effects{};
     Reporter reporter;
     railruntime::simulation::Ownership control;
     const auto start = std::chrono::steady_clock::now();
@@ -35,7 +36,7 @@ int main() {
                 std::puts("RR STORAGE_ERROR");
             } else {
                 endpoints.emplace(++epoch);
-                if (installed) endpoints->decoder.configure(*installed, installed_routes);
+                if (installed) endpoints->decoder.configure(*installed, installed_routes, installed_effects);
             }
         }
         if (!endpoints) {
@@ -56,7 +57,7 @@ int main() {
             else continue;
             std::printf("RR LINK %s\n", mode.c_str());
         }
-        if (line.rfind("mapped-profile ", 0) == 0) {
+        if (line.rfind("effect-profile ", 0) == 0) {
             std::istringstream input(line.substr(15));
             Tick version{};
             std::string id;
@@ -65,10 +66,13 @@ int main() {
             for (auto& slot : profile) input >> slot;
             railruntime::control::OutputMap routes{};
             for (auto& channel : routes) input >> channel;
+            railruntime::control::Effects effects{};
+            for (auto& e : effects) input >> e.mode >> e.brightness >> e.interval >> e.partner;
             if (input && version == control.revision &&
-                radio.cab.display() != Display::uncertain && radio.decoder.configure(profile, routes)) {
+                radio.cab.display() != Display::uncertain && radio.decoder.configure(profile, routes, effects)) {
                 installed = profile;
                 installed_routes = routes;
+                installed_effects = effects;
                 ++control.revision;
                 std::printf("RR PROFILE %s\n", id.c_str());
                 next = now;
@@ -92,7 +96,7 @@ int main() {
             radio.notify(radio.decoder.sample(now), now);
             next = now + sample_interval;
         }
-        reporter.update(radio.cab, now);
+        reporter.update(radio.cab, now, &radio.decoder);
         report(radio.decoder);
         report(radio.cab);
         std::printf("RR CONTROL %llu %s %s %s %d\n",

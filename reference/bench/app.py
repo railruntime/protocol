@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent
 PATTERNS = {
     "decoder": r"RR SIM inhibited=([01]) trip=([01]) demand=(-?\d{1,4})",
     "cab": r"RR CAB (accepted|inhibited|stale|uncertain|rejected) offer=([01]) acknowledged=(-?\d{1,4})",
-    "sample": r"RR TEL boot=(\d{1,20}) seq=(\d{1,20}) session=(\d{1,20}) demand=(-?\d{1,4}) motion=([012]) trip=([01])(?: functions=([0-9]{1,3}))?",
+    "sample": r"RR TEL boot=(\d{1,20}) seq=(\d{1,20}) session=(\d{1,20}) demand=(-?\d{1,4}) motion=([012]) trip=([01])(?: functions=([0-9]{1,3})(?: levels=([0-9]{24}))?)?",
 }
 RESET = ["Unknown", "Power on", "External", "Software", "Panic", "Interrupt watchdog",
          "Task watchdog", "Watchdog", "Deep sleep", "Brownout", "SDIO", "USB", "JTAG",
@@ -155,6 +155,11 @@ class Bench:
                         if functions > 255 or (functions and not int(fields[2])):
                             return
                         data["functions"] = functions
+                        if fields[7] and source == "host":
+                            levels = [int(fields[7][i:i+3]) for i in range(0, 24, 3)]
+                            if max(levels) > 100 or (any(levels) and not functions):
+                                return
+                            data["levels"] = levels
                 if abs(data["demand"]) > 1000:
                     return
                 previous = self.latest.get(key, (0, None))[1]
@@ -197,6 +202,7 @@ class Bench:
                 result["control"] = self.control.copy()
                 result["control"]["profileId"] = self.profile_id
                 result["control"]["outputMapping"] = True
+                result["control"]["outputEffects"] = True
                 result["profile"] = self.profile
                 if not signed:
                     result["control"].pop("actor")
@@ -209,6 +215,7 @@ class Bench:
             raise ValueError
         durations = []
         channels = []
+        effects = []
         used = set()
         for index, slot in enumerate(slots):
             ms = slot.get("pulseMs", 1000) if isinstance(slot, dict) else None
@@ -219,14 +226,28 @@ class Bench:
             channel = slot.get("output", index + 1)
             if type(channel) is not int or not 1 <= channel <= 8:
                 raise ValueError
+            mode = ("steady", "forward", "reverse", "flash", "alternate").index(slot.get("behavior", "steady"))
+            brightness = slot.get("brightness", 100)
+            interval = slot.get("intervalMs", 500)
+            partner = slot.get("partner", 0)
+            if (type(brightness) is not int or not 1 <= brightness <= 100 or
+                    type(interval) is not int or not 100 <= interval <= 5000 or
+                    type(partner) is not int or not 0 <= partner <= 8 or
+                    (mode == 4) != bool(partner) or partner == channel):
+                raise ValueError
+            effects.extend(map(str, (mode, brightness, interval, partner)))
             if slot["enabled"]:
+                if partner and partner in used:
+                    raise ValueError
+                if partner:
+                    used.add(partner)
                 if channel in used:
                     raise ValueError
                 used.add(channel)
             channels.append(str(channel))
             durations.append(str(-1 if not slot["enabled"] else ms if slot["pulse"] else 0))
         self.pending_profile = (key, slots)
-        line = f'mapped-profile {self.control["revision"]} {key} {" ".join(durations + channels)}\n'.encode("ascii")
+        line = f'effect-profile {self.control["revision"]} {key} {" ".join(durations + channels + effects)}\n'.encode("ascii")
         if self.ports["host"].write(line) != len(line):
             raise OSError("short write")
 

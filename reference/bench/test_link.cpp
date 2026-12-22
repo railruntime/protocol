@@ -24,6 +24,41 @@ static unsigned outputs(Link& l, Tick now) {
     return *sample->functions;
 }
 
+static void lighting() {
+    using namespace railruntime::control;
+    Link l;
+    FunctionProfile profile{0, 0, 0, 900, 0, 0, 0, -1};
+    Effects fx{};
+    fx[0] = {forward_only, 60};
+    fx[1] = {reverse_only, 40};
+    fx[2] = {flash, 75, 200};
+    fx[3] = {alternate, 80, 300, 8};
+    assert(l.decoder.configure(profile, identity, fx));
+    start(l);
+    l.send("fn 0 1", 30);
+    l.send("fn 1 1", 40);
+    l.send("fn 2 1", 50);
+    l.send("fn 3 1", 60);
+    assert(outputs(l, 249) == 15);
+    assert((l.decoder.levels() == Levels{60, 0, 75, 80}));
+    assert(outputs(l, 250) == 15 && l.decoder.outputs() == 9);
+    l.send("drive 0", 300);
+    assert(l.decoder.levels()[0] == 60);
+    l.send("drive -200", 310);
+    assert(outputs(l, 360) == 15);
+    assert((l.decoder.levels() == Levels{0, 40, 0, 0, 0, 0, 0, 80}));
+    assert(outputs(l, 660) == 15 && l.decoder.levels()[3] == 80);
+    assert(outputs(l, 960) == 7 && l.decoder.levels()[7] == 0);
+    assert(outputs(l, 11000) == 0 && l.decoder.outputs() == 0);
+    fx[3].partner = 1;
+    assert(!l.decoder.configure(profile, identity, fx));
+    fx[3].partner = 8;
+    fx[2].interval = 0;
+    assert(!l.decoder.configure(profile, identity, fx));
+    fx[2] = {flash, 101};
+    assert(!l.decoder.configure(profile, identity, fx));
+}
+
 static void custom_profile() {
     Link l;
     railruntime::control::FunctionProfile profile{250, 5000, 0, -1, 0, 0, 0, 0};
@@ -144,6 +179,7 @@ static void handoff() {
 }
 
 int main() {
+    lighting();
     custom_profile();
     function_controls();
     handoff();

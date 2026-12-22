@@ -49,7 +49,7 @@ inline void report(const SimulatedDecoder& decoder) {
 // Only emit a sample once. Periodic status must not make old data look fresh.
 class Reporter {
 public:
-    void update(const Cab& cab, Tick now) {
+    void update(const Cab& cab, Tick now, const SimulatedDecoder* host = nullptr) {
         const auto* t = cab.telemetry(now);
         if (!t) {
             if (sequence_) std::puts("RR TEL unknown");
@@ -65,6 +65,10 @@ public:
                     static_cast<unsigned long long>(t->session), t->demand,
                     static_cast<unsigned>(t->motion), t->tripped);
         if (t->functions) std::printf(" functions=%u", static_cast<unsigned>(*t->functions));
+        if (host && t->functions) {
+            std::printf(" levels=");
+            for (int value : host->levels()) std::printf("%03d", value);
+        }
         std::puts("");
     }
 private:
