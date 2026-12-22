@@ -29,7 +29,9 @@ int main() {
         assert(bool(l.cab.telemetry(500)) == (mode == Loss::commands));
         l.advance(deadline - 1);
         assert(l.decoder.motor() == 300);
+        assert(l.cabStats.dropped == 1 && l.engineStats.watchdog == 0);
         l.advance(deadline);
+        assert(l.engineStats.watchdog == 1);
         stopped(l);
         l.loss = Loss::none;
         l.send("keep", deadline + 1);
@@ -77,6 +79,7 @@ int main() {
         l.local("clear", 50);
         l.loss = Loss::none;
         l.deliver(delayed, 60);
+        assert(l.engineStats.watchdog == 0 && l.engineStats.rejected == 1);
         stopped(l);
     }
     {

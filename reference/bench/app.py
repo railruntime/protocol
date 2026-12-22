@@ -20,7 +20,10 @@ PATTERNS = {
     "cab": r"RR CAB (accepted|inhibited|stale|uncertain|rejected) offer=([01]) acknowledged=(-?\d{1,4})",
     "sample": r"RR TEL boot=(\d{1,20}) seq=(\d{1,20}) session=(\d{1,20}) demand=(-?\d{1,4}) motion=([012]) trip=([01])",
 }
-COMMANDS = {"decoder": {"offer", "stop", "trip", "clear"},
+RESET = ["Unknown", "Power on", "External", "Software", "Panic", "Interrupt watchdog",
+         "Task watchdog", "Watchdog", "Deep sleep", "Brownout", "SDIO", "USB", "JTAG",
+         "eFuse", "Power glitch", "CPU lockup"]
+COMMANDS = {"bench": {"restart", "storage"}, "decoder": {"offer", "stop", "trip", "clear"},
             "cab": {"claim", "keep", "stop"}, "link": {"on", "off", "commands", "replies", "telemetry"}}
 
 
@@ -35,15 +38,60 @@ class Bench:
         self.watermark = (0, 0)
         self.ports = {}
         self.link = "on"
+        self.diagnostics = {"decoder": {}, "cab": {}}
         self.stopping = threading.Event()
         self.event("bench", "Host simulation started" if simulated else "Waiting for both serial consoles")
 
     def event(self, source, message):
         self.events.appendleft([time.strftime("%H:%M:%S"), source, message])
 
+    def diagnostic(self, source, line):
+        host = self.simulated and source == "host"
+        if not host and source not in self.diagnostics:
+            return False
+        if line == "RR STORAGE_ERROR":
+            for key in self.diagnostics if host else (source,):
+                self.diagnostics[key]["storageError"] = True
+                self.latest.pop(key, None)
+            self.latest.pop("sample", None)
+            self.event(source, "Storage failure · startup blocked")
+            return True
+        boot = re.fullmatch(r"RR BOOT (decoder|cab) (start|restart|[0-9]{1,3})", line)
+        if boot and (host or source == boot[1]):
+            key, code = boot.groups()
+            if host:
+                cause = "Host start" if code == "start" else "Bench restart"
+            elif code.isdigit():
+                cause = RESET[int(code)] if int(code) < len(RESET) else "Unknown"
+            else:
+                return True
+            self.diagnostics[key] = {"cause": cause}
+            self.latest.pop(key, None)
+            self.latest.pop("sample", None)
+            self.event(key, "Boot · " + cause)
+            return True
+        match = re.fullmatch(
+            r"RR DIAG (decoder|cab) tx=([0-9]{1,10}) rx=([0-9]{1,10}) "
+            r"rejected=([0-9]{1,10}) watchdog=([0-9]{1,10}) dropped=([0-9]{1,10})", line)
+        if not match or not (host or source == match[1]):
+            return False
+        key = match[1]
+        stats = self.diagnostics[key]
+        for name, raw in zip(("tx", "rx", "rejected", "watchdog", "dropped"), match.groups()[1:]):
+            if (name == "dropped" and not host) or (key == "cab" and name in ("watchdog", "rejected")):
+                continue
+            value = int(raw)
+            if value > stats.get(name, 0) and name in ("watchdog", "rejected"):
+                label = "Watchdog stops" if name == "watchdog" else "Rejected commands"
+                self.event(key, f"{label} · {value} since boot")
+            stats[name] = value
+        return True
+
     def parse(self, source, line):
         with self.lock:
             now = time.monotonic()
+            if self.diagnostic(source, line):
+                return
             if line == "RR TEL unknown" and source in ("host", "cab"):
                 self.latest.pop("sample", None)
                 self.event("cab", "Telemetry expired")
@@ -102,6 +150,7 @@ class Bench:
             result = dict(simulated=self.simulated, online=self.link != "off", link=self.link, events=list(self.events),
                           history=[[round(now - t, 2), value, boot] for t, value, boot in self.samples
                                    if now - t <= 30])
+            result["diagnostics"] = {k: v.copy() for k, v in self.diagnostics.items()}
             for key in PATTERNS:
                 when, data = self.latest.get(key, (0, None))
                 age = now - when
@@ -111,7 +160,7 @@ class Bench:
             return result
 
     def write(self, target, command):
-        if target not in COMMANDS or (target == "link" and not self.simulated):
+        if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
             raise ValueError
         if command not in COMMANDS[target] and not (
                 target == "cab" and re.fullmatch(r"drive -?\d{1,4}", command)

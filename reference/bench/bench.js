@@ -67,7 +67,31 @@ const radioHints = {
   replies: "Commands can take effect without acknowledgement. Check local demand.",
   telemetry: "Reports are lost. Commands and replies still pass.",
 };
+function diagnostics(s) {
+  $("restartTools").hidden = !s.simulated;
+  for (const key of ["decoder", "cab"]) {
+    const stats = s.diagnostics?.[key] ?? {};
+    const rows = [
+      ["Last boot", stats.cause],
+      ["Console", stats.storageError ? "Storage failure" : s[key] ? "Online" : "Offline"],
+      ["Frames generated", stats.tx],
+      ["Frames processed", stats.rx],
+    ];
+    if (s.simulated) rows.push(["Simulated drops", stats.dropped]);
+    if (key === "decoder") rows.push(
+      ["Watchdog stops", stats.watchdog], ["Rejected commands", stats.rejected]
+    );
+    $(key + "Stats").replaceChildren(...rows.flatMap(([name, value]) => {
+      const term = document.createElement("dt"), item = document.createElement("dd");
+      term.textContent = name;
+      item.textContent = value ?? "—";
+      if (value === "Storage failure") item.className = "failure";
+      return [term, item];
+    }));
+  }
+}
 function render(s) {
+  diagnostics(s);
   const { decoder: d, cab: c, sample: t } = s;
   const accepted = c?.state === "accepted";
   const active = accepted && !d?.trip && !d?.inhibited && !!d;
@@ -78,7 +102,9 @@ function render(s) {
     ? "Host simulation"
     : "USB · Wireless boards";
   $("hint").textContent =
-    !d || !c
+    s.diagnostics?.decoder.storageError || s.diagnostics?.cab.storageError
+      ? s.simulated ? "Storage failure. Restart the simulator to recover." : "Storage failure. Inspect device storage before restarting."
+      : !d || !c
       ? "Waiting for the decoder and throttle consoles."
       : d.trip
         ? "Decoder fault active. Clear it before offering control again."
@@ -133,6 +159,7 @@ function render(s) {
   $("localStop").disabled = $("trip").disabled = !d;
   $("stop").disabled = !c;
   $("trip").textContent = d?.trip ? "Clear fault" : "Trip fault";
+  $("link").disabled = !d || !c;
   $("radio").hidden = !s.simulated;
   if ($("link").value !== s.link) $("link").value = s.link;
   draw(s.history);

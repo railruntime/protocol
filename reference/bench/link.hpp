@@ -1,26 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "fixture.hpp"
+#include "../cpp/bench_report.hpp"
 
 namespace railruntime::simulation {
 
 // Host-only radio path. Console inputs and endpoint clocks stay independent.
 struct Link {
     Bench bench;
-    SimulatedDecoder decoder{bench.d, 1};
-    Cab cab{bench.t, 1};
+    SimulatedDecoder decoder;
+    Cab cab;
+    Diagnostics engineStats{}, cabStats{};
+    explicit Link(std::uint32_t epoch = 1) : decoder(bench.d, epoch), cab(bench.t, epoch) {}
     enum class Loss { none, all, commands, replies, telemetry };
     Loss loss = Loss::none;
 
     void advance(Tick now) {
-        decoder.advance(now);
+        engineStats.advance(decoder, now);
         cab.advance(now);
     }
 
     void notify(const Outbound& m, Tick now) {
-        if (!m || loss == Loss::all) return;
-        if (loss == Loss::replies && std::holds_alternative<wire::Reply>(m->body)) return;
-        if (loss == Loss::telemetry && std::holds_alternative<wire::Telemetry>(m->body)) return;
+        if (!m) return;
+        ++engineStats.tx;
+        engineStats.reply(m);
+        if (loss == Loss::all ||
+            (loss == Loss::replies && std::holds_alternative<wire::Reply>(m->body)) ||
+            (loss == Loss::telemetry && std::holds_alternative<wire::Telemetry>(m->body))) {
+            ++engineStats.dropped;
+            return;
+        }
+        ++cabStats.rx;
         cab.receive(bench.t, bench.tm, bench.engine.mac, bench.packet(m, false), now);
     }
 
@@ -29,7 +39,12 @@ struct Link {
     }
 
     void deliver(const Packet& packet, Tick now) {
-        if (loss == Loss::all || loss == Loss::commands) return;
+        ++cabStats.tx;
+        if (loss == Loss::all || loss == Loss::commands) {
+            ++cabStats.dropped;
+            return;
+        }
+        ++engineStats.rx;
         notify(decoder.receive(bench.d, bench.dm, bench.throttle.mac, packet, now), now);
     }
 

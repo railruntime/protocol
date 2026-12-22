@@ -20,7 +20,11 @@ The [seeded stress test](reference/bench/README.md#randomized-radio-stress-test)
 
 The [storage tests](PAIRING.md#power-loss-and-recovery) exercise interrupted updates and reboot recovery against the same storage logic used by both ESP-IDF profiles.
 
+The [diagnostics panel](reference/bench/README.md#device-diagnostics) records boot causes, communication counters and startup faults in desktop traces.
+
 ## Next
+
+- Compare wired reset reasons and counters with observed resets, dropped traffic and storage failures on isolated boards.
 
 - Verify pairing and revocation across power cycles, interrupted writes and console resets on isolated boards. Review key storage and provisioning and test both ends of the wireless simulation without motor hardware.
 

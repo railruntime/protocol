@@ -417,3 +417,40 @@ footer span:last-child {
     font-size: 10px;
   }
 }
+.diagnostics {
+  margin-top: 18px;
+}
+.devices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 22px;
+  padding: 18px 21px;
+}
+.devices h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.devices dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.9;
+}
+.devices dd {
+  margin: 0;
+  font: 14px/1.9 var(--mono);
+  text-align: right;
+  color: var(--ink);
+}
+.devices .failure {
+  color: #a82d1f;
+}
+#restartTools {
+  border-top: 1px solid var(--line);
+  padding: 14px 21px;
+}
+#restartTools button {
+  margin: 3px 0;
+}

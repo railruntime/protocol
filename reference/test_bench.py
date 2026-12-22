@@ -45,6 +45,27 @@ class Desktop(unittest.TestCase):
         self.assertEqual(b.ports["cab"].getvalue(), b"drive -400\n")
         self.assertEqual(b.ports["decoder"].getvalue(), b"stop\n")
 
+    def test_usb_diagnostics(self):
+        b = Bench(False)
+        with self.assertRaises(ValueError):
+            b.write("bench", "storage")
+        b.parse("decoder", "RR BOOT decoder 9")
+        report = "RR DIAG decoder tx=12 rx=8 rejected=2 watchdog=1 dropped=4"
+        b.parse("cab", report)
+        self.assertEqual(b.snapshot()["diagnostics"]["decoder"], {"cause": "Brownout"})
+        b.parse("decoder", report)
+        b.parse("decoder", report)
+        state = b.snapshot()
+        self.assertEqual(state["diagnostics"]["decoder"], dict(
+            cause="Brownout", tx=12, rx=8, rejected=2, watchdog=1))
+        self.assertEqual(sum("Watchdog stops" in e[2] for e in state["events"]), 1)
+        b.parse("decoder", "RR SIM inhibited=0 trip=0 demand=300")
+        b.parse("decoder", "RR STORAGE_ERROR")
+        self.assertIsNone(b.snapshot()["decoder"])
+        self.assertTrue(b.snapshot()["diagnostics"]["decoder"]["storageError"])
+        b.parse("decoder", "RR BOOT decoder 1")
+        self.assertEqual(b.snapshot()["diagnostics"]["decoder"], {"cause": "Power on"})
+
     def test_real_simulator(self):
         b = Bench(True)
 
@@ -81,3 +102,13 @@ class Desktop(unittest.TestCase):
             b.write("decoder", "stop")
             b.write("link", "on")
             wait_for(lambda s: s["sample"] and s["sample"]["session"] == "0")
+            self.assertGreater(b.snapshot()["diagnostics"]["cab"]["dropped"], 0)
+            b.write("bench", "storage")
+            wait_for(lambda s: s["diagnostics"]["decoder"].get("storageError"))
+            for key in ("sample", "decoder", "cab"):
+                self.assertIsNone(b.snapshot()[key])
+            b.write("bench", "restart")
+            wait_for(lambda s: s["decoder"] and s["decoder"]["inhibited"]
+                     and s["diagnostics"]["cab"].get("tx") == 0)
+            self.assertIsNone(b.snapshot()["sample"])
+            self.assertEqual(b.snapshot()["diagnostics"]["decoder"]["cause"], "Bench restart")

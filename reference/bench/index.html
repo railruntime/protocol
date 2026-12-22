@@ -148,6 +148,18 @@
           </div>
         </section>
       </div>
+      <section class="diagnostics">
+        <div class="title"><h2>Device diagnostics</h2><span>Since boot</span></div>
+        <div class="devices">
+          <div><h3>Decoder</h3><dl id="decoderStats"></dl></div>
+          <div><h3>Throttle</h3><dl id="cabStats"></dl></div>
+        </div>
+        <div id="restartTools" hidden>
+          <button data-send="bench restart">Restart simulator</button>
+          <button data-send="bench storage">Simulate storage failure</button>
+          <p>Both actions reset the simulated devices and end control.</p>
+        </div>
+      </section>
       <footer>
         <span>Simulated motor only · No physical feedback</span
         ><span>RR / WIRELESS 01</span>

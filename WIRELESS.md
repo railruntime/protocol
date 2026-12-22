@@ -24,6 +24,10 @@ The decoder and throttle use separate monotonic clocks. For manual entry the win
 
 The decoder reports `inhibited`, `trip` and simulated `demand`. The cab reports its offer flag, last acknowledged demand and request state. An uncertain or stale cab cannot issue ordinary updates. An acknowledgement is historical. The [desktop bench](reference/bench/README.md) shows authenticated simulated telemetry separately from the acknowledgement. A local trip can precede the next report. A cab Stop requires a known decoder boot from an offer. No radio packet guarantees immediate stopping.
 
+## Local diagnostic output
+
+The wireless console emits `RR BOOT <decoder|cab> <reset-reason>` at startup using the numeric ESP-IDF 6.1.1 reset reason. A failed identity load or epoch reservation emits `RR STORAGE_ERROR` and stops startup. During normal operation each console prints cumulative counters about every two seconds, for example `RR DIAG decoder tx=12 rx=8 rejected=2 watchdog=1 dropped=0`. The dropped field is reserved for host simulation. The [bench guide](reference/bench/README.md#device-diagnostics) defines the counters. These serial records are local diagnostics only and grant no authority.
+
 ## Authenticated telemetry
 
 The decoder attempts a [kind 7 sample](WIRE.md#telemetry) every 500 ms during idle iterations. Console commands and incoming packets take priority. Every sample uses the same authenticated envelope as control messages and carries the current decoder boot, strictly increasing sequence, session, demand, simulated motion and trip state. Sequence exhaustion stops reporting rather than wrapping.

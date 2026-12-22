@@ -4,6 +4,28 @@
 #include <cstdio>
 
 namespace railruntime::wireless {
+// Cumulative per boot. TX counts generated frames, RX counts frames processed.
+struct Diagnostics {
+    unsigned tx{}, rx{}, rejected{}, watchdog{}, dropped{};
+
+    void advance(SimulatedDecoder& decoder, Tick now) {
+        const bool active = !decoder.inhibited();
+        decoder.advance(now);
+        if (active && decoder.inhibited()) ++watchdog;
+    }
+
+    void reply(const Outbound& message) {
+        if (!message) return;
+        const auto* response = std::get_if<wire::Reply>(&message->body);
+        if (response && response->result != wire::Result::accepted) ++rejected;
+    }
+
+    void report(const char* endpoint) const {
+        std::printf("RR DIAG %s tx=%u rx=%u rejected=%u watchdog=%u dropped=%u\n",
+                    endpoint, tx, rx, rejected, watchdog, dropped);
+    }
+};
+
 inline const char* state(Display value) {
     switch (value) {
         case Display::accepted: return "accepted";
