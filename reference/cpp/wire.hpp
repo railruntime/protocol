@@ -48,6 +48,8 @@ struct Message {
     std::variant<Command, Offer, Reply, Telemetry> body{};
 };
 
+[[nodiscard]] bool is_valid(const Message&) noexcept;
+
 // Failure leaves the caller's output untouched. Send only the returned byte count.
 // These functions check wire fields only. They do not authorize operations.
 [[nodiscard]] std::size_t encode(const Message&, std::uint8_t*, std::size_t capacity) noexcept;

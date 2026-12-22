@@ -42,22 +42,27 @@ def corpus(vectors):
 
 
 class CppWire(unittest.TestCase):
-    def test_interoperability(self):
-        vectors = json.loads((ROOT.parent / "vectors.json").read_text())
-        self.assertEqual(set(EXAMPLES), set(vectors))
-        packets = list(corpus(vectors))
-        stdin = b"".join(bytes([len(p)]) + p for p in packets)
+    def run_cpp(self, sources, stdin=b""):
         flags = ["-std=c++17", "-Wall", "-Wextra", "-Wconversion", "-Werror",
                  "-pedantic", "-fno-exceptions", "-fno-rtti"]
         if os.environ.get("SANITIZE") == "1":
             flags += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                       "-fno-omit-frame-pointer"]
         with tempfile.TemporaryDirectory() as directory:
-            runner = Path(directory) / "test_wire"
-            subprocess.run([os.environ.get("CXX", "c++"), *flags, "wire.cpp",
-                            "test_wire.cpp", "-o", runner], cwd=ROOT / "cpp", check=True)
-            lines = subprocess.check_output([runner], input=stdin).decode("ascii").splitlines()
+            runner = Path(directory) / "runner"
+            subprocess.run([os.environ.get("CXX", "c++"), *flags, *sources, "-o", runner],
+                           cwd=ROOT / "cpp", check=True)
+            return subprocess.check_output([runner], input=stdin).decode("ascii").splitlines()
 
+    def test_control_scenarios(self):
+        self.run_cpp(["wire.cpp", "control.cpp", "test_control.cpp"])
+
+    def test_interoperability(self):
+        vectors = json.loads((ROOT.parent / "vectors.json").read_text())
+        self.assertEqual(set(EXAMPLES), set(vectors))
+        packets = list(corpus(vectors))
+        stdin = b"".join(bytes([len(p)]) + p for p in packets)
+        lines = self.run_cpp(["wire.cpp", "test_wire.cpp"], stdin)
         self.assertEqual(lines[:len(EXAMPLES)], [vectors[k] for k in EXAMPLES])
         responses = lines[len(EXAMPLES):]
         self.assertEqual(len(responses), len(packets))

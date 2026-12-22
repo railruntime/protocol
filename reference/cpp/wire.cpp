@@ -106,6 +106,8 @@ Command get_command(const Byte* p, Byte op) {
 }
 }  // namespace
 
+bool is_valid(const Message& m) noexcept { return checked_kind(m) != 0; }
+
 std::size_t encode(const Message& m, Byte* p, std::size_t capacity) noexcept {
     const Byte kind = checked_kind(m);
     const auto size = length(kind);
