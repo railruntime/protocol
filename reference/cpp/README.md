@@ -82,3 +82,7 @@ SANITIZE=1 python3 -B -m unittest discover -s reference -p test_cpp.py
 The second command requires AddressSanitizer and UndefinedBehaviorSanitizer support. The host driver independently constructs all ten published examples. The Python runner compares both decoders and re-encodes accepted frames, including single-bit changes, truncation, trailing data and boundary values. Some bit changes yield another valid message. Agreement does not establish authenticity or hardware compatibility.
 
 This guide is [CC BY-SA 4.0](../../LICENSES/CC-BY-SA-4.0.txt). The code example is GPL-3.0-only.
+
+## ESP-IDF integration
+
+Set `EXTRA_COMPONENT_DIRS` to include [the ESP-IDF component directory](../esp-idf/railruntime_protocol) before including ESP-IDF's project script. Declare `PRIV_REQUIRES railruntime_protocol` in the consuming component. This builds the two shared source files without the host test drivers. [loopback.hpp](loopback.hpp) provides an optional in-memory packet round trip for boardless tests. It supplies no peer authentication or radio I/O.
