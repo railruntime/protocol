@@ -12,9 +12,11 @@ The [discovery diagnostic](DISCOVERY.md) is isolated from control. Host tests co
 
 The [pairing diagnostic](PAIRING.md) exercises wired provisioning, persistent identity and authenticated liveness. It grants no control rights.
 
+The [wireless simulation](WIRELESS.md) combines the control model and saved pairing. Host checks cover authenticated packet exchange and local inhibition.
+
 ## Next
 
-- Verify pairing and revocation across power cycles, interrupted writes and console resets on isolated boards. Review key storage and provisioning before designing authenticated control traffic.
+- Verify pairing and revocation across power cycles, interrupted writes and console resets on isolated boards. Review key storage and provisioning and test both ends of the wireless simulation without motor hardware.
 
 - Replay vectors on target and run the discovery checklist on isolated boards. Keep diagnostic peer records separate from future authenticated control.
 - Extend receipt-time telemetry expiry to the throttle UI and recovery after a lost acknowledgement. Record traces from both endpoints.

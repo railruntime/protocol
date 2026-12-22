@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include "control.hpp"
+#include "pairing.hpp"
+
+namespace railruntime::wireless {
+using pairing::Record;
+using control::Tick;
+using control::Outbound;
+using control::Display;
+using Frame = std::array<std::uint8_t, 4 + wire::max_size + 32>;
+constexpr Tick window = 10000;  // Milliseconds for manual bench input only.
+
+inline std::string_view name(const pairing::Identity& i) {
+    return {i.id.data(), i.id.size()};
+}
+
+template<class Mac>
+bool seal(const Record& r, Mac& mac, const wire::Message& m, Frame& out) {
+    if (!r.paired() || !wire::is_valid(m) ||
+        name(r.local) != m.sender || name(r.peer) != m.target) return false;
+    out = {0x52, 0x57, 1};
+    const auto length = wire::encode(m, out.data() + 4, wire::max_size);
+    out[3] = static_cast<std::uint8_t>(length);
+    return length && mac.sign(out);
+}
+
+template<class Mac>
+Outbound open(const Record& r, Mac& mac, const pairing::Address& source, const Frame& f) {
+    if (!r.paired() || source != r.peer.mac || f[0] != 0x52 || f[1] != 0x57 ||
+        f[2] != 1 || f[3] > wire::max_size || !mac.verify(f)) return {};
+    for (std::size_t i = 4u + f[3]; i < f.size() - 32; ++i)
+        if (f[i]) return {};
+    wire::Message m{};
+    if (!wire::decode(f.data() + 4, f[3], m) ||
+        name(r.peer) != m.sender || name(r.local) != m.target) return {};
+    return m;
+}
+
+// No physical outputs or momentum. Zero is instantaneous simulated standstill.
+class SimulatedDecoder {
+public:
+    SimulatedDecoder(const Record& r, Tick boot)
+        : decoder_(name(r.local), boot, window), peer_{name(r.peer), true, true} {}
+
+    void advance(Tick now) {
+        decoder_.advance(now);
+        motor_ = decoder_.demand();
+    }
+
+    Outbound input(std::string_view line, Tick now) {
+        advance(now);
+        if (line == "offer") return decoder_.authorize(peer_, now);
+        if (line == "stop") decoder_.inhibit();
+        if (line == "trip") decoder_.trip();
+        if (line == "clear") decoder_.clear_trip();
+        advance(now);
+        return {};
+    }
+
+    template<class Mac>
+    Outbound receive(const Record& r, Mac& mac, const pairing::Address& source,
+                     const Frame& f, Tick now) {
+        advance(now);
+        const auto m = open(r, mac, source, f);
+        if (!m) return {};
+        const auto motion = motor_ ? wire::Motion::moving : wire::Motion::stationary;
+        auto reply = decoder_.receive(*m, peer_, now, motion);
+        advance(now);
+        return reply;
+    }
+
+    int motor() const { return motor_; }
+    bool inhibited() const { return decoder_.inhibited(); }
+    bool tripped() const { return decoder_.tripped(); }
+private:
+    control::Decoder decoder_;
+    control::Peer peer_;
+    int motor_{};
+};
+
+class Cab {
+public:
+    // A new persisted epoch reserves 2^32 IDs. Do not cross that range.
+    explicit Cab(const Record& r, std::uint32_t epoch)
+        : local_(name(r.local)), peer_(name(r.peer)), base_(Tick{epoch} << 32),
+          serial_(base_) {}
+
+    void advance(Tick now) {
+        if (throttle_) throttle_->advance(now);
+        if (offer_ && now - offered_ >= window) offer_.reset();
+    }
+
+    template<class Mac>
+    bool receive(const Record& r, Mac& mac, const pairing::Address& source,
+                 const Frame& f, Tick now) {
+        advance(now);
+        const auto m = open(r, mac, source, f);
+        if (!m) return false;
+        if (const auto* offer = std::get_if<wire::Offer>(&m->body)) {
+            if (m->boot < boot_ || (m->boot == boot_ && offer->ticket <= highest_))
+                return false;
+            // Only a new local decoder authorization can generate a later offer.
+            if (m->boot != boot_) {
+                boot_ = m->boot;
+                throttle_.emplace(local_, peer_, boot_, window, serial_);
+            } else {
+                throttle_->reset();
+            }
+            highest_ = offer->ticket;
+            offered_ = now;
+            offer_ = m;
+            return true;
+        }
+        return throttle_ && throttle_->acknowledge(*m, peer_, now);
+    }
+
+    Outbound input(std::string_view line, Tick now) {
+        advance(now);
+        if (!throttle_ || !base_) return {};
+        const bool stop = line == "stop";
+        if (serial_ - base_ >= UINT32_MAX - (stop ? 0u : 1u)) {
+            throttle_->reset();
+            offer_.reset();
+            return {};
+        }
+        Outbound packet;
+        if (stop) {
+            offer_.reset();
+            packet = throttle_->stop(now);
+        } else if (line == "claim" && offer_) {
+            packet = throttle_->claim(*offer_, peer_, now);
+            offer_.reset();
+        } else if (line == "keep") {
+            packet = throttle_->heartbeat(now);
+        } else if (line.substr(0, 6) == "drive ") {
+            auto digits = line.substr(6);
+            const bool negative = digits.substr(0, 1) == "-";
+            if (negative) digits.remove_prefix(1);
+            if (digits.empty() || digits.size() > 4) return {};
+            int value = 0;
+            for (char c : digits) {
+                if (c < '0' || c > '9') return {};
+                value = value * 10 + (c - '0');
+            }
+            packet = throttle_->drive(negative ? -value : value, now);
+        }
+        serial_ = throttle_->last_request_id();
+        return packet;
+    }
+
+    bool offered() const { return offer_.has_value(); }
+    Display display() const { return throttle_ ? throttle_->display() : Display::inhibited; }
+    int acknowledged() const { return throttle_ ? throttle_->acknowledged_demand() : 0; }
+private:
+    std::string_view local_, peer_;
+    Tick base_, serial_, boot_{}, highest_{}, offered_{};
+    std::optional<control::Throttle> throttle_;
+    Outbound offer_;
+};
+}  // namespace railruntime::wireless

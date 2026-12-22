@@ -87,6 +87,10 @@ This guide is [CC BY-SA 4.0](../../LICENSES/CC-BY-SA-4.0.txt). The code example 
 
 Set `EXTRA_COMPONENT_DIRS` to include [the ESP-IDF component directory](../esp-idf/railruntime_protocol) before including ESP-IDF's project script. Declare `PRIV_REQUIRES railruntime_protocol` in the consuming component. This builds the two shared source files without the host test drivers. [loopback.hpp](loopback.hpp) provides an optional in-memory packet round trip for boardless tests. It supplies no peer authentication or radio I/O.
 
+## Wireless simulation
+
+[wireless_control.hpp](wireless_control.hpp) adapts the shared endpoints to a [paired wireless session](../../WIRELESS.md). The pairing record must remain alive and unchanged for the lifetime of both endpoints. Call advance during silence. The only output is an integer in memory.
+
 ## Discovery diagnostic
 
 [discovery.hpp](discovery.hpp) contains the standalone frame codec and temporary registration logic. [test_discovery.cpp](test_discovery.cpp) uses a fake radio with add and remove operations. The separate [ESP-IDF adapter](../esp-idf/railruntime_discovery) owns Wi-Fi station initialization and the receive queue. See the [diagnostic contract](../../DISCOVERY.md) for limitations.

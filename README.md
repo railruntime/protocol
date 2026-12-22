@@ -18,6 +18,8 @@ Start with the [standalone exchange and acceptance cases](STANDALONE.md) for the
 
 [Wired pairing and authenticated probes](PAIRING.md) are a separate diagnostic. The setup utility needs pySerial from the ESP-IDF environment.
 
+[Wireless simulated control](WIRELESS.md) uses the stored binding and authenticates every offer, command and reply. This separate image has no physical motor output.
+
 ## License
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
