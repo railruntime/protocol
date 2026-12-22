@@ -1,6 +1,6 @@
 # Standalone control simulation
 
-Run from the protocol repository root with Python 3.10+ and no additional dependencies.
+Run from the protocol repository root with Python 3.10+ and a C++17 compiler. The [C++ guide](cpp/README.md) covers integration and sanitizer checks.
 
 ```sh
 python3 -B -m unittest discover -s reference -v

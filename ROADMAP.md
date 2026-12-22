@@ -4,10 +4,12 @@
 
 Review the [standalone control draft](CONTROL.md) against the [acceptance scenarios](STANDALONE.md). The host model exercises authorization, direction changes, loss, reboot and stop handling without a server or hub.
 
-Review the [wire draft](WIRE.md) and replay its vectors in an independent implementation. The Python codec covers commands, offers, replies and telemetry.
+The [wire draft](WIRE.md) has Python and [C++17](reference/cpp/README.md) codecs for commands, offers, replies and telemetry. Keep published vectors synchronized with both implementations.
 
 ## Next
 
+
+- Cross-compile the C++ codec with the chosen ESP32 toolchain and replay the vectors on target before radio testing.
 - Extend receipt-time telemetry expiry to the throttle UI and recovery after a lost acknowledgement. Record traces from both endpoints.
 - Review stop authority, local reset, identity provisioning, counter persistence and compatibility before choosing a wire format.
 - Measure round-trip latency and loss on two isolated ESP32 development boards with no motors attached. Use evidence to choose supervision timing and evaluate the single-outstanding-request constraint.
