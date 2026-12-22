@@ -10,14 +10,27 @@ Use Python 3.10+, a C++17 compiler and OpenSSL development headers and libcrypto
 python3 -B reference/bench/app.py
 ```
 
-The launcher builds a temporary host process using the actual C++ cab, decoder, codec and authenticated envelope. Both endpoints use synthetic identities and test keys. A tick advances the model even if no browser is open. It never renews control automatically. The in-memory link models delivery or complete interruption, without real radio timing or packet contention.
+The launcher builds a temporary host process using the actual C++ cab, decoder, codec and authenticated envelope. Both endpoints use synthetic identities and test keys. A tick advances the model even if no browser is open. It never renews control automatically. The in-memory link models selective packet loss or complete interruption, without real radio timing or packet contention.
 
 1. Choose **Offer control**, then **Claim**. The offer establishes which decoder boot the cab will observe. The graph starts after the next sample.
 2. Set a target and press **Apply**. Compare the throttle acknowledgement, verified telemetry and the direct decoder console. A positive value is forward. **Zero** sets the slider to zero. Press **Apply 0%** before changing direction.
 3. Press **Keep alive** every few seconds to continue. Stop sending commands to exercise the ten-second watchdog. The previous ticket bounds the deadline. A late keepalive does not guarantee another ten seconds.
-4. Select **Interrupt radio**. Within two seconds without new reports, demand and motion in the telemetry panel become unknown. **Emergency stop** sends a wireless request which can be lost. **Local stop** acts through the independent decoder console. Restore the link and compare readings.
+4. Under **Simulated radio**, select **Interrupt all traffic**. Within two seconds without new reports, demand and motion in the telemetry panel become unknown. **Emergency stop** sends a wireless request which can be lost. **Local stop** acts through the independent decoder console. Select **Normal delivery** and compare readings.
 5. Select **Trip fault**, then **Clear fault**. Issue a new offer and claim. Clearing the trip cannot restore motion.
 6. **Save trace** exports JSON with the latest snapshot, up to 100 recent events and 30 seconds of demand samples, including their ages and decoder boots. This is a rolling view. The log records requests separately from observations.
+
+## Reproduce a communication failure
+
+Start each run with a fresh offer, claim and 30% demand. Change the radio mode after the throttle confirms the drive. The selected mode persists until changed. Dropped packets are discarded permanently. Save a trace to capture mode changes and endpoint observations.
+
+| Mode | Try | Expected observation |
+| --- | --- | --- |
+| Drop commands | Press Emergency stop | The request is lost. Telemetry still shows demand until local stop or watchdog expiry. |
+| Drop replies | Apply 50% | Local demand changes and the next report shows 50%. The throttle remains uncertain. Offers still pass. |
+| Drop telemetry | Wait two seconds, then apply 50% | The sample expires. The command can still be acknowledged. |
+| Interrupt all traffic | Wait for the watchdog, then restore delivery | The decoder inhibits locally. Recovery requires another offer, claim and explicit drive. |
+
+The ten-second window is for manual simulation only. Run `python3 -B -m unittest discover -s reference -p test_cpp.py` from the protocol root for deterministic checks using the same link with explicit timestamps. These include a delayed drive at the watchdog deadline and stale commands after a local stop or trip. This does not model RF timing, braking distance or actual motor feedback.
 
 ## With two boards
 

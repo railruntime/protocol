@@ -135,7 +135,16 @@
               <button data-send="decoder stop" id="localStop">Local stop</button
               ><button id="trip">Trip fault</button>
             </div>
-            <button id="link" hidden>Interrupt radio</button>
+            <div id="radio" hidden>
+              <label for="link">Simulated radio</label>
+              <select id="link">
+                <option value="on">Normal delivery</option>
+                <option value="off">Interrupt all traffic</option>
+                <option value="commands">Drop commands</option>
+                <option value="replies">Drop replies</option>
+                <option value="telemetry">Drop telemetry</option>
+              </select>
+            </div>
           </div>
         </section>
       </div>

@@ -98,6 +98,16 @@ p {
   margin-top: 6px;
   font-size: 14px;
 }
+#radio label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#link {
+  width: 100%;
+}
+#link,
 button {
   cursor: pointer;
   color: var(--ink);
@@ -112,6 +122,7 @@ button:hover:not(:disabled) {
   background: #eef0ed;
   border-color: #818c89;
 }
+#link:focus-visible,
 button:focus-visible,
 input:focus-visible {
   outline: 3px solid #228675;

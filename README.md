@@ -4,7 +4,7 @@ Define transport-independent device contracts. ESP-NOW is a first candidate with
 
 ## Try the desktop bench
 
-Run `python3 -B reference/bench/app.py` to test a simulated locomotive from your browser. Use Python 3.10+, a C++17 compiler and OpenSSL development files. The [bench guide](reference/bench/README.md) covers simulated radio loss, trace export and connecting two serial consoles.
+Run `python3 -B reference/bench/app.py` to test a simulated locomotive from your browser. Use Python 3.10+, a C++17 compiler and OpenSSL development files. The [bench guide](reference/bench/README.md) covers selective command, reply and telemetry loss, trace export and connecting two serial consoles.
 
 ## Status
 

@@ -61,6 +61,12 @@ function draw(history) {
     prior = [age, demand, boot];
   }
 }
+const radioHints = {
+  off: "Radio interrupted. Only Local stop can reach the decoder.",
+  commands: "All throttle commands, including Emergency stop, are lost. Use Local stop.",
+  replies: "Commands can take effect without acknowledgement. Check local demand.",
+  telemetry: "Reports are lost. Commands and replies still pass.",
+};
 function render(s) {
   const { decoder: d, cab: c, sample: t } = s;
   const accepted = c?.state === "accepted";
@@ -76,8 +82,8 @@ function render(s) {
       ? "Waiting for the decoder and throttle consoles."
       : d.trip
         ? "Decoder fault active. Clear it before offering control again."
-        : !s.online
-          ? "Radio interrupted. Watch the decoder expire locally, or use Local stop."
+        : radioHints[s.link]
+          ? radioHints[s.link]
           : c.offer
             ? "Offer received. Claim control before the decoder window closes."
             : c.state === "uncertain"
@@ -127,8 +133,8 @@ function render(s) {
   $("localStop").disabled = $("trip").disabled = !d;
   $("stop").disabled = !c;
   $("trip").textContent = d?.trip ? "Clear fault" : "Trip fault";
-  $("link").hidden = !s.simulated;
-  $("link").textContent = s.online ? "Interrupt radio" : "Restore radio";
+  $("radio").hidden = !s.simulated;
+  if ($("link").value !== s.link) $("link").value = s.link;
   draw(s.history);
   const signature = JSON.stringify(s.events);
   if (signature !== previousLog) {
@@ -196,7 +202,7 @@ $("apply").onclick = () =>
   send("cab", "drive " + Number($("range").value) * 10);
 $("trip").onclick = () =>
   send("decoder", current.decoder.trip ? "clear" : "trip");
-$("link").onclick = () => send("link", current.online ? "off" : "on");
+$("link").onchange = (e) => send("link", e.target.value);
 $("export").onclick = () => {
   const a = document.createElement("a");
   const blob = new Blob(

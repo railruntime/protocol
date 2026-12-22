@@ -35,6 +35,7 @@ class Desktop(unittest.TestCase):
         b = Bench(False)
         b.ports = {"cab": BytesIO(), "decoder": BytesIO()}
         for target, line in [("cab", "offer"), ("decoder", "claim"), ("link", "off"),
+                             ("link", "replies"),
                              ("cab", "drive 1001"), ("cab", "drive 1\nstop"),
                              ("decoder", "RR DROP ABCDEFGHIJKL")]:
             with self.assertRaises(ValueError):
@@ -63,10 +64,20 @@ class Desktop(unittest.TestCase):
             b.write("cab", "claim")
             b.write("cab", "drive 300")
             wait_for(lambda s: s["sample"] and s["sample"]["demand"] == 300)
+            b.write("link", "telemetry")
+            wait_for(lambda s: s["link"] == "telemetry" and s["sample"] is None)
+            self.assertEqual(b.snapshot()["decoder"]["demand"], 300)
+            b.write("link", "replies")
+            b.write("cab", "drive 500")
+            wait_for(lambda s: s["sample"] and s["sample"]["demand"] == 500
+                     and s["cab"]["state"] == "uncertain")
+            b.write("link", "commands")
+            b.write("cab", "stop")
+            wait_for(lambda s: s["link"] == "commands")
             b.write("link", "off")
             b.write("cab", "stop")
             wait_for(lambda s: not s["online"] and s["cab"]["state"] == "uncertain")
-            self.assertEqual(b.snapshot()["decoder"]["demand"], 300)
+            self.assertEqual(b.snapshot()["decoder"]["demand"], 500)
             b.write("decoder", "stop")
             b.write("link", "on")
             wait_for(lambda s: s["sample"] and s["sample"]["session"] == "0")

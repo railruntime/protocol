@@ -21,7 +21,7 @@ PATTERNS = {
     "sample": r"RR TEL boot=(\d{1,20}) seq=(\d{1,20}) session=(\d{1,20}) demand=(-?\d{1,4}) motion=([012]) trip=([01])",
 }
 COMMANDS = {"decoder": {"offer", "stop", "trip", "clear"},
-            "cab": {"claim", "keep", "stop"}, "link": {"on", "off"}}
+            "cab": {"claim", "keep", "stop"}, "link": {"on", "off", "commands", "replies", "telemetry"}}
 
 
 class Bench:
@@ -34,7 +34,7 @@ class Bench:
         self.latest = {}
         self.watermark = (0, 0)
         self.ports = {}
-        self.online = True
+        self.link = "on"
         self.stopping = threading.Event()
         self.event("bench", "Host simulation started" if simulated else "Waiting for both serial consoles")
 
@@ -48,8 +48,11 @@ class Bench:
                 self.latest.pop("sample", None)
                 self.event("cab", "Telemetry expired")
                 return
-            if line in ("RR LINK on", "RR LINK off") and self.simulated:
-                self.online = line.endswith("on")
+            if self.simulated and source == "host" and line.startswith("RR LINK "):
+                mode = line[8:]
+                if mode in COMMANDS["link"]:
+                    self.link = mode
+                    self.event("link", "Radio mode · " + mode)
                 return
             if line.startswith(("RR OFFLINE", "RR SEND_ERROR", "RR AUTH ERROR")):
                 self.event(source, line[:60])
@@ -96,7 +99,7 @@ class Bench:
     def snapshot(self):
         with self.lock:
             now = time.monotonic()
-            result = dict(simulated=self.simulated, online=self.online, events=list(self.events),
+            result = dict(simulated=self.simulated, online=self.link != "off", link=self.link, events=list(self.events),
                           history=[[round(now - t, 2), value, boot] for t, value, boot in self.samples
                                    if now - t <= 30])
             for key in PATTERNS:

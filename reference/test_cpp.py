@@ -54,6 +54,9 @@ class CppWire(unittest.TestCase):
                            cwd=ROOT / "cpp", check=True)
             return subprocess.check_output([runner], input=stdin).decode("ascii").splitlines()
 
+    def test_link_failures(self):
+        self.run_cpp(["wire.cpp", "control.cpp", "../bench/test_link.cpp", "-lcrypto"])
+
     def test_wireless(self):
         self.run_cpp(["wire.cpp", "control.cpp", "test_wireless.cpp", "-lcrypto"])
 
