@@ -24,6 +24,31 @@ static unsigned outputs(Link& l, Tick now) {
     return *sample->functions;
 }
 
+static void custom_profile() {
+    Link l;
+    railruntime::control::FunctionProfile profile{250, 5000, 0, -1, 0, 0, 0, 0};
+    assert(l.decoder.configure(profile));
+    start(l);
+    assert(!l.decoder.configure(profile)); // never remap while moving
+    l.send("fn 0 1", 30);
+    l.send("fn 1 1", 50);
+    l.send("fn 2 1", 70);
+    assert(outputs(l, 279) == 7);
+    assert(outputs(l, 280) == 6);
+    assert(outputs(l, 5049) == 6);
+    assert(outputs(l, 5050) == 4);
+    l.send("drive 0", 5051);
+    profile[0] = 99;
+    assert(!l.decoder.configure(profile) && outputs(l, 5051) == 4);
+    profile[0] = 5001;
+    assert(!l.decoder.configure(profile));
+    profile[0] = 100;
+    assert(l.decoder.configure(profile) && outputs(l, 5051) == 0);
+    l.send("fn 3 1", 5052);
+    assert(l.cab.display() == Display::rejected && outputs(l, 5052) == 0);
+    assert(outputs(l, 15050) == 0 && l.decoder.inhibited());
+}
+
 static void function_controls() {
     Link l;
     start(l);
@@ -111,6 +136,7 @@ static void handoff() {
 }
 
 int main() {
+    custom_profile();
     function_controls();
     handoff();
     constexpr Tick deadline = 10 + window; // Drive consumes the ticket issued at claim.

@@ -16,7 +16,7 @@ The [optional observation endpoint](reference/bench/README.md#optional-server-ob
 
 [Browser control and handoff](reference/bench/README.md#browser-control-and-handoff) are opt-in and limited to the host simulator.
 
-[Locomotive functions](reference/bench/README.md#locomotive-functions) use decoder-reported state on both operator interfaces.
+[Locomotive functions](reference/bench/README.md#locomotive-functions) use decoder-reported state on both operator interfaces. Web-enabled host benches synchronize customized locomotive profiles.
 
 ## Status
 

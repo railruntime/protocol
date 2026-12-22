@@ -33,6 +33,9 @@ class Bench:
     def __init__(self, simulated, web_control=False):
         self.web_control = simulated and web_control
         self.control = None
+        self.profile = None
+        self.profile_id = ""
+        self.pending_profile = None
         self.used = {}
         self.simulated = simulated
         self.lock = threading.Lock()
@@ -98,6 +101,15 @@ class Bench:
             if source == "host" and self.web_control:
                 if line.startswith(("RR BOOT", "RR STORAGE_ERROR")):
                     self.control = None
+                    self.pending_profile = None
+                if line.startswith("RR PROFILE ") and self.pending_profile:
+                    key, slots = self.pending_profile
+                    if key == line[11:]:
+                        self.profile_id, self.profile = key, slots
+                        self.pending_profile = None
+                        self.latest.pop("sample", None)
+                        self.event("decoder", "Function profile applied")
+                    return
                 match = re.fullmatch(
                     r"RR CONTROL (\d+) (none|handheld|[a-f0-9]{64}) (none|handheld|web) "
                     r"(accepted|inhibited|stale|uncertain|rejected) (-?\d+)", line)
@@ -183,16 +195,36 @@ class Bench:
                     result["age"] = int(age * 1000) if result[key] else None
             if self.control and result["cab"] and result["decoder"]:
                 result["control"] = self.control.copy()
+                result["control"]["profileId"] = self.profile_id
+                result["profile"] = self.profile
                 if not signed:
                     result["control"].pop("actor")
             return result
+
+    def apply_profile(self, data):
+        # Called with writes and state locked. Only numbers and a digest reach stdin.
+        key, slots = data["profileId"], data["profile"]
+        if not re.fullmatch("[a-f0-9]{64}", key) or not isinstance(slots, list) or len(slots) != 8:
+            raise ValueError
+        durations = []
+        for slot in slots:
+            ms = slot.get("pulseMs", 1000) if isinstance(slot, dict) else None
+            if (type(ms) is not int or not 100 <= ms <= 5000 or
+                    type(slot["pulse"]) is not bool or type(slot["enabled"]) is not bool or
+                    not isinstance(slot["label"], str) or not 1 <= len(slot["label"].strip()) <= 24):
+                raise ValueError
+            durations.append(str(-1 if not slot["enabled"] else ms if slot["pulse"] else 0))
+        self.pending_profile = (key, slots)
+        line = f'profile {self.control["revision"]} {key} {" ".join(durations)}\n'.encode("ascii")
+        if self.ports["host"].write(line) != len(line):
+            raise OSError("short write")
 
     def remote(self, data, proof):
         if not self.web_control:
             raise ValueError
         actor, command = data["actor"], data["command"]
         if (not re.fullmatch("[a-f0-9]{64}", actor) or
-                (command not in ("claim", "handoff", "keep", "stop") and not
+                (command not in ("claim", "handoff", "keep", "stop", "profile") and not
                  re.fullmatch(r"fn [0-7] [01]", command) and not
                  (re.fullmatch(r"drive -?[0-9]{1,4}", command) and abs(int(command[6:])) <= 1000))):
             raise ValueError
@@ -207,6 +239,8 @@ class Bench:
                 c = self.control
                 if not c or (command != "stop" and data["revision"] != c["revision"]):
                     raise ValueError
+                if command == "profile":
+                    return self.apply_profile(data)
                 if command == "claim":
                     if c["offered"] != "web":
                         raise ValueError
@@ -220,7 +254,7 @@ class Bench:
             if self.ports["host"].write(line) != len(line):
                 raise OSError("short write")
 
-    def write(self, target, command):
+    def write(self, target, command, profile_id=""):
         if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
             raise ValueError
         if self.web_control and (target, command) in (("decoder", "web"), ("cab", "handoff")):
@@ -236,6 +270,9 @@ class Bench:
             prefix = target + " " if self.simulated else ""
             line = (prefix + command + "\n").encode("ascii")
             with self.lock:
+                if target == "cab" and command.startswith("fn ") and self.profile:
+                    if profile_id != self.profile_id or not self.profile[int(command[3])]["enabled"]:
+                        raise ValueError
                 self.event(target, "Request · " + command)
             if port.write(line) != len(line):
                 raise OSError("short write")
@@ -354,7 +391,7 @@ class Handler(BaseHTTPRequestHandler):
                 and self.server.bench.web_control and self.server.monitor_key):
             try:
                 size = int(self.headers.get("Content-Length", "0"))
-                if not 1 <= size <= 512:
+                if not 1 <= size <= 4096:
                     raise ValueError
                 raw = self.rfile.read(size)
                 proof = hmac.digest(self.server.monitor_key, b"control-v1:" + raw, "sha256").hex()
@@ -375,10 +412,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 1 <= size <= 100:
+            if not 1 <= size <= 256:
                 raise ValueError
             data = json.loads(self.rfile.read(size))
-            self.server.bench.write(data["target"], data["command"])
+            self.server.bench.write(data["target"], data["command"], data.get("profileId", ""))
         except (KeyError, ValueError, TypeError):
             return self.send_error(400)
         except OSError:

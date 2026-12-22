@@ -99,6 +99,28 @@ class Desktop(unittest.TestCase):
         self.assertEqual(b.ports["cab"].getvalue(), b"drive -400\n")
         self.assertEqual(b.ports["decoder"].getvalue(), b"stop\n")
 
+    def test_profile_confirmation(self):
+        bench = Bench(True, True)
+        bench.ports["host"] = BytesIO()
+        bench.parse("host", "RR CONTROL 4 none none inhibited 0")
+        key = "a" * 64
+        slots = [dict(label=f"Lamp {i}", pulse=i == 1, pulseMs=750, enabled=i != 2)
+                 for i in range(8)]
+        data = dict(profile=slots, profileId=key, command="profile", actor=key,
+                    revision=4, expires=int(time.time()*1000)+1000)
+        bench.remote(data, "proof")
+        self.assertIn(b" 0 750 -1 0 0 0 0 0", bench.ports["host"].getvalue())
+        self.assertIsNone(bench.profile)
+        bench.parse("host", "RR PROFILE " + key)
+        self.assertEqual(bench.profile, slots)
+        with self.assertRaises(ValueError):
+            bench.write("cab", "fn 2 1", key)
+        with self.assertRaises(ValueError):
+            bench.write("cab", "fn 0 1", "stale")
+        bench.write("cab", "fn 0 1", key)
+        with self.assertRaises(ValueError):
+            bench.remote(data | {"profile": slots[:7]}, "bad")
+
     def test_signed_control_gate(self):
         b = Bench(True, True)
         b.ports["host"] = BytesIO()

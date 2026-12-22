@@ -98,7 +98,7 @@ const functionButtons = outputs.map((label, slot) => {
   button.onclick = () => {
     const mask = current.sample?.functions;
     if (mask == null) return;
-    const on = slot === 2 || !(mask & (1 << slot));
+    const on = (current.profile?.[slot].pulse ?? (slot === 2)) || !(mask & (1 << slot));
     send("cab", "fn " + slot + " " + Number(on));
   };
   $("functions").append(button);
@@ -184,12 +184,15 @@ function render(s) {
   const mask = t?.functions;
   functionButtons.forEach((button, slot) => {
     const on = !!(mask & (1 << slot));
-    button.disabled = !active || mask == null;
+    const setting = s.profile?.[slot];
+    button.hidden = setting?.enabled === false;
+    button.disabled = button.hidden || !active || mask == null;
+    button.title = (setting?.pulse ?? (slot === 2)) ? (setting?.pulseMs ?? 1000) + " ms pulse" : "Toggle";
     button.setAttribute("aria-pressed", mask == null ? "mixed" : String(on));
-    button.textContent = outputs[slot] + " · " + (mask == null ? "—" : on ? "On" : "Off");
+    button.textContent = (setting?.label ?? outputs[slot]) + " · " + (mask == null ? "—" : on ? "On" : "Off");
   });
   $("functionNote").textContent = mask == null ? "Function state unknown" :
-    "Reported by decoder · Whistle pulses for 1 s";
+    s.profile ? "Reported by decoder · Locomotive profile" : "Reported by decoder · Whistle pulses for 1 s";
   $("apply").disabled = $("keep").disabled = !active;
   $("localStop").disabled = $("trip").disabled = !d;
   $("stop").disabled = !c;
@@ -237,7 +240,7 @@ async function send(target, command) {
     const r = await fetch("/command", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ target, command }),
+      body: JSON.stringify({ target, command, profileId: current?.control?.profileId }),
       signal: AbortSignal.timeout(1500),
     });
     if (!r.ok) throw Error();

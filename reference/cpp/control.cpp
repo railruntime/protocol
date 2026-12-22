@@ -32,6 +32,15 @@ bool same(const Command& a, const Command& b) noexcept {
 Decoder::Decoder(std::string_view id, Tick boot, Tick window) noexcept
     : id_(id), boot_(boot), window_(window) {}
 
+bool Decoder::configure(const FunctionProfile& profile) noexcept {
+    if (demand_ || tripped_) return false;
+    for (const int ms : profile)
+        if (ms < -1 || (ms > 0 && ms < 100) || ms > 5000) return false;
+    profile_ = profile;
+    functions_ = 0;
+    return true;
+}
+
 void Decoder::inhibit() noexcept {
     session_ = ticket_ = expires_ = deadline_ = 0;
     demand_ = 0;
@@ -52,7 +61,10 @@ void Decoder::advance(Tick now) noexcept {
         return;
     }
     now_ = now;
-    if (now - whistle_start_ >= 1000) functions_ &= 0xfb;
+    for (std::size_t i = 0; i < profile_.size(); ++i) {
+        if (profile_[i] > 0 && now - started_[i] >= static_cast<Tick>(profile_[i]))
+            functions_ &= static_cast<std::uint8_t>(~(1u << i));
+    }
     if (ticket_ && now >= deadline_) inhibit();
 }
 
@@ -96,10 +108,12 @@ Result Decoder::apply(const Command& c, Peer peer, Motion feedback) noexcept {
         if (!peer_.matches(peer.id) || c.session != session_) return Result::session;
         if (c.operation == Operation::function) {
             // Bits 0–2 select the output. Bit 3 sets the desired state.
-            const auto mask = static_cast<std::uint8_t>(1u << (c.demand & 7));
+            const auto slot = static_cast<std::size_t>(c.demand & 7);
+            if (profile_[slot] < 0) return Result::demand;
+            const auto mask = static_cast<std::uint8_t>(1u << slot);
             if (c.demand & 8) {
                 functions_ |= mask;
-                if (mask == 4) whistle_start_ = now_;
+                started_[slot] = now_;
             } else {
                 functions_ &= static_cast<std::uint8_t>(~mask);
             }

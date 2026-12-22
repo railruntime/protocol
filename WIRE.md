@@ -43,7 +43,7 @@ Use a new request ID for each new operation, including repeated Stop actions. Re
 
 Kind 8 uses the request value at offset 60 as an absolute output command. Bits 0–2 select slot 0 through 7. Bit 3 is the requested state (1 on, 0 off). All other bits must be zero. For example, code 8 turns the headlight on and code 0 turns it off. The command consumes a session ticket just like a heartbeat. The reply echoes the function code in its request body and reports unchanged motor demand at offset 88.
 
-The bench mapping in slot order is headlight, bell, whistle, cab light, smoke, engine sound, accessory 1 and accessory 2. Setting the whistle on starts a one-second pulse using the decoder's millisecond clock. A new authorized on command starts a new pulse. Replaying a consumed ticket cannot extend it. Other outputs latch until cleared. Inhibition clears all eight outputs.
+The default standalone mapping in slot order is headlight, bell, whistle, cab light, smoke, engine sound, accessory 1 and accessory 2. Setting the whistle on starts a one-second pulse using the decoder's millisecond clock. A new authorized on command starts a new pulse. Replaying a consumed ticket cannot extend it. Other outputs latch until cleared. On a configured host bench the local profile overrides these defaults per slot. Disabled slots reject requests without renewing supervision. Pulse timers are independent. Labels and timings are outside this datagram. Inhibition clears all eight outputs.
 
 ## Reply
 

@@ -3,6 +3,7 @@
 
 #include "wire.hpp"
 #include <optional>
+#include <array>
 #include <string_view>
 
 namespace railruntime::control {
@@ -25,6 +26,9 @@ struct Id {
 };
 }  // namespace detail
 
+// Millisecond timers. -1 disables a slot, zero latches it.
+using FunctionProfile = std::array<int, 8>;
+
 class Decoder {
 public:
     Decoder(std::string_view id, Tick boot, Tick window) noexcept;
@@ -33,6 +37,7 @@ public:
 
     void advance(Tick now) noexcept;
     void inhibit() noexcept;
+    bool configure(const FunctionProfile& profile) noexcept;
     void trip() noexcept;
     void clear_trip() noexcept { tripped_ = false; }
     [[nodiscard]] Outbound authorize(Peer peer, Tick now) noexcept;
@@ -55,7 +60,8 @@ private:
     std::int16_t demand_{};
     int direction_{};
     std::uint8_t functions_{};
-    Tick whistle_start_{};
+    FunctionProfile profile_{0, 0, 1000, 0, 0, 0, 0, 0};
+    std::array<Tick, 8> started_{};
     bool tripped_{}, exhausted_{};
 };
 

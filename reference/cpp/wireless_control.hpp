@@ -84,6 +84,10 @@ public:
         return reply;
     }
 
+    bool configure(const control::FunctionProfile& profile) {
+        return decoder_.configure(profile);
+    }
+
     int motor() const { return motor_; }
     bool inhibited() const { return decoder_.inhibited(); }
     bool tripped() const { return decoder_.tripped(); }

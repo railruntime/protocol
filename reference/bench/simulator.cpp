@@ -13,6 +13,7 @@ int main() {
     using Link = railruntime::simulation::Link;
     std::optional<Link> endpoints;
     std::uint32_t epoch = 0;
+    std::optional<railruntime::control::FunctionProfile> installed;
     Reporter reporter;
     railruntime::simulation::Ownership control;
     const auto start = std::chrono::steady_clock::now();
@@ -33,6 +34,7 @@ int main() {
                 std::puts("RR STORAGE_ERROR");
             } else {
                 endpoints.emplace(++epoch);
+                if (installed) endpoints->decoder.configure(*installed);
             }
         }
         if (!endpoints) {
@@ -53,7 +55,21 @@ int main() {
             else continue;
             std::printf("RR LINK %s\n", mode.c_str());
         }
-        if (line == "decoder offer" || line == "decoder web") {
+        if (line.rfind("profile ", 0) == 0) {
+            std::istringstream input(line.substr(8));
+            Tick version{};
+            std::string id;
+            railruntime::control::FunctionProfile profile{};
+            input >> version >> id;
+            for (auto& slot : profile) input >> slot;
+            if (input && version == control.revision &&
+                radio.cab.display() != Display::uncertain && radio.decoder.configure(profile)) {
+                installed = profile;
+                ++control.revision;
+                std::printf("RR PROFILE %s\n", id.c_str());
+                next = now;
+            }
+        } else if (line == "decoder offer" || line == "decoder web") {
             control.offer(radio, line == "decoder web" ? "web" : "handheld", now);
         } else if (line.rfind("decoder ", 0) == 0) {
             radio.local(line.substr(8), now);
