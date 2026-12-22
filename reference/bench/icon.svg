@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+          <path
+            stroke="#fff"
+            stroke-width="2.5"
+            d="M15 3 6 37M25 3l9 34M10 8h20M7 16h26M5 24h30M2 32h36"
+          />
+          <path
+            fill="#ff9a4a"
+            stroke="#202728"
+            stroke-width="3"
+            d="M13 9v22l17-11Z"
+          />
+        </svg>

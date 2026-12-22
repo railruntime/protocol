@@ -2,6 +2,10 @@
 
 Define transport-independent device contracts. ESP-NOW is a first candidate without assumed mesh routing. Keep logical device IDs independent of radio addresses.
 
+## Try the desktop bench
+
+Run `python3 -B reference/bench/app.py` to test a simulated locomotive from your browser. Use Python 3.10+, a C++17 compiler and OpenSSL development files. The [bench guide](reference/bench/README.md) covers simulated radio loss, trace export and connecting two serial consoles.
+
 ## Status
 
 [Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [ten interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. The [C++ control model](reference/cpp/README.md#standalone-control) runs both endpoints without a hub or server. Run the host tests from this directory with Python 3.10+ and a C++17 compiler with OpenSSL development files (libssl-dev on Ubuntu).

@@ -14,12 +14,14 @@ The [pairing diagnostic](PAIRING.md) exercises wired provisioning, persistent id
 
 The [wireless simulation](WIRELESS.md) combines the control model and saved pairing. Host checks cover authenticated packet exchange and local inhibition.
 
+The [desktop bench](reference/bench/README.md) compares local decoder state, acknowledgements and verified telemetry in host or USB mode.
+
 ## Next
 
 - Verify pairing and revocation across power cycles, interrupted writes and console resets on isolated boards. Review key storage and provisioning and test both ends of the wireless simulation without motor hardware.
 
 - Replay vectors on target and run the discovery checklist on isolated boards. Keep diagnostic peer records separate from future authenticated control.
-- Extend receipt-time telemetry expiry to the throttle UI and recovery after a lost acknowledgement. Record traces from both endpoints.
+- Collect traces from both physical consoles. Check telemetry expiry, reboot and recovery after a lost acknowledgement.
 - Review stop authority, local reset, identity provisioning, counter persistence and compatibility before choosing a wire format.
 - Measure round-trip latency and loss on two isolated ESP32 development boards with no motors attached. Use evidence to choose supervision timing and evaluate the single-outstanding-request constraint.
 

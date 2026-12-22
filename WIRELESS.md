@@ -22,7 +22,15 @@ This optional bench profile connects one paired throttle and decoder over encryp
 
 The decoder and throttle use separate monotonic clocks. For manual entry the window is ten seconds. Claim and subsequent requests must arrive **before the previous ticket's deadline**. A delayed message does not grant another ten seconds from receipt. Use quick inputs and send `keep` every few seconds during the trial. Nothing renews automatically.
 
-The decoder reports `inhibited`, `trip` and simulated `demand`. The cab reports its offer flag, last acknowledged demand and request state. An uncertain or stale cab cannot issue ordinary updates. An acknowledgement is historical. No live motor telemetry is sent. In particular, a local decoder trip can precede the cab noticing it. A cab Stop requires a known decoder boot from an offer. No radio packet guarantees immediate stopping.
+The decoder reports `inhibited`, `trip` and simulated `demand`. The cab reports its offer flag, last acknowledged demand and request state. An uncertain or stale cab cannot issue ordinary updates. An acknowledgement is historical. The [desktop bench](reference/bench/README.md) shows authenticated simulated telemetry separately from the acknowledgement. A local trip can precede the next report. A cab Stop requires a known decoder boot from an offer. No radio packet guarantees immediate stopping.
+
+## Authenticated telemetry
+
+The decoder attempts a [kind 7 sample](WIRE.md#telemetry) every 500 ms during idle iterations. Console commands and incoming packets take priority. Every sample uses the same authenticated envelope as control messages and carries the current decoder boot, strictly increasing sequence, session, demand, simulated motion and trip state. Sequence exhaustion stops reporting rather than wrapping.
+
+An authenticated Offer binds the cab to a decoder boot. Until then telemetry is unknown. Reject samples for a different boot or with a duplicate or decreasing sequence. A higher authenticated boot invalidates the previous view and pending control, requiring a new offer. A sample never grants or renews control, confirms a command or clears a local fault.
+
+The cab emits one `RR TEL` line per accepted sample. It reports `RR TEL unknown` after 2000 ms without a fresh sample and retains the sequence high-water mark. The bench independently expires old readings. Receipt age is not a measurement of radio latency. Motion is derived from simulated demand, never a physical sensor.
 
 ## Recovery checks
 

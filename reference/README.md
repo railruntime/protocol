@@ -6,6 +6,8 @@ Run from the protocol repository root with Python 3.10+ and a C++17 compiler wit
 python3 -B -m unittest discover -s reference -v
 ```
 
+Use the [desktop bench](bench/README.md) to run both endpoints interactively and export diagnostic traces.
+
 [control.py](control.py) models the decoder and handheld throttle in [draft 1](../CONTROL.md). [test_control.py](test_control.py) injects delivery, loss, reordering, identity mismatches and resets. Tests S1–S9 follow the [acceptance cases](../STANDALONE.md). The fixture uses decoder 77, provisioned peers A and B, a ten-tick window and an explicit initial standstill observation.
 
 [wire.py](wire.py) implements the [datagram draft](../WIRE.md). [test_wire.py](test_wire.py) exercises serialized commands and replies, malformed frames, acknowledgement correlation and telemetry expiry. The monitor is separate from the command display. The harness supplies offers directly and tests Offer encoding separately.
