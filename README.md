@@ -10,7 +10,7 @@ Define transport-independent device contracts. ESP-NOW is a first candidate with
 python3 -B -m unittest discover -s reference -v
 ```
 
-No radio, firmware or hardware has been validated.
+The [ESP-NOW discovery diagnostic](DISCOVERY.md) has a separate packet format and volatile peer table. Neither radio operation nor hardware behavior has been validated.
 
 [Component roadmap](ROADMAP.md) · [System proposal](https://github.com/railruntime/architecture/blob/main/SYSTEM_CONTEXT.md) · [Contributing](https://github.com/railruntime/.github/blob/main/CONTRIBUTING.md)
 

@@ -8,9 +8,11 @@ The [wire draft](WIRE.md) has Python and [C++17](reference/cpp/README.md) codecs
 
 The C++ decoder and throttle now exercise S1–S9 through serialized packets. The host checks include late replies, independent watchdog expiry, direction feedback and local trips.
 
+The [discovery diagnostic](DISCOVERY.md) is isolated from control. Host tests cover packet parsing, registration, conflicts and expiry.
+
 ## Next
 
-- Cross-compile the C++ codec and control model with the chosen ESP32 toolchain and replay the vectors on target before radio testing.
+- Replay vectors on target and run the discovery checklist on isolated boards. Keep diagnostic peer records separate from future authenticated control.
 - Extend receipt-time telemetry expiry to the throttle UI and recovery after a lost acknowledgement. Record traces from both endpoints.
 - Review stop authority, local reset, identity provisioning, counter persistence and compatibility before choosing a wire format.
 - Measure round-trip latency and loss on two isolated ESP32 development boards with no motors attached. Use evidence to choose supervision timing and evaluate the single-outstanding-request constraint.

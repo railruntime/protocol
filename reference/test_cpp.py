@@ -54,6 +54,9 @@ class CppWire(unittest.TestCase):
                            cwd=ROOT / "cpp", check=True)
             return subprocess.check_output([runner], input=stdin).decode("ascii").splitlines()
 
+    def test_discovery(self):
+        self.run_cpp(["test_discovery.cpp"])
+
     def test_control_scenarios(self):
         self.run_cpp(["wire.cpp", "control.cpp", "test_control.cpp"])
 
