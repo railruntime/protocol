@@ -1,5 +1,32 @@
 # Shared communication roadmap
 
-When devices need to communicate, revisit the [standalone scenarios](STANDALONE.md). Decide command authority, timing and encoding against actual device requirements. The roster can proceed independently.
+## Now
+
+Review the [standalone control draft](CONTROL.md) against the [acceptance scenarios](STANDALONE.md). The host model exercises authorization, direction changes, loss, reboot and stop handling without a server or hub.
+
+The [wire draft](WIRE.md) has Python and [C++17](reference/cpp/README.md) codecs for commands, offers, replies and telemetry. Keep published vectors synchronized with both implementations.
+
+The C++ decoder and throttle now exercise S1–S9 through serialized packets. The host checks include late replies, independent watchdog expiry, direction feedback and local trips.
+
+The [discovery diagnostic](DISCOVERY.md) is isolated from control. Host tests cover packet parsing, registration, conflicts and expiry.
+
+The [pairing diagnostic](PAIRING.md) exercises wired provisioning, persistent identity and authenticated liveness. It grants no control rights.
+
+The [wireless simulation](WIRELESS.md) combines the control model and saved pairing. Host checks cover authenticated packet exchange and local inhibition.
+
+The [desktop bench](reference/bench/README.md) compares local decoder state, acknowledgements and verified telemetry in host or USB mode.
+
+## Next
+
+- Verify pairing and revocation across power cycles, interrupted writes and console resets on isolated boards. Review key storage and provisioning and test both ends of the wireless simulation without motor hardware.
+
+- Replay vectors on target and run the discovery checklist on isolated boards. Keep diagnostic peer records separate from future authenticated control.
+- Collect traces from both physical consoles. Check telemetry expiry, reboot and recovery after a lost acknowledgement.
+- Review stop authority, local reset, identity provisioning, counter persistence and compatibility before choosing a wire format.
+- Measure round-trip latency and loss on two isolated ESP32 development boards with no motors attached. Use evidence to choose supervision timing and evaluate the single-outstanding-request constraint.
+
+## Later
+
+Coordinate decoder and throttle firmware against the reviewed contract. Keep physical motion gated on independent motor, fault and power-cutoff validation. Revisit hub and server integration after standalone control.
 
 [Current ecosystem priorities](https://github.com/railruntime/architecture/blob/main/ROADMAP.md)

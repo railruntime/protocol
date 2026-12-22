@@ -2,18 +2,32 @@
 
 Define transport-independent device contracts. ESP-NOW is a first candidate without assumed mesh routing. Keep logical device IDs independent of radio addresses.
 
+## Try the desktop bench
+
+Run `python3 -B reference/bench/app.py` to test a simulated locomotive from your browser. Use Python 3.10+, a C++17 compiler and OpenSSL development files. The [bench guide](reference/bench/README.md) covers simulated radio loss, trace export and connecting two serial consoles.
+
 ## Status
 
-Planning only. No implementation or validation results are included.
+[Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [ten interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. The [C++ control model](reference/cpp/README.md#standalone-control) runs both endpoints without a hub or server. Run the host tests from this directory with Python 3.10+ and a C++17 compiler with OpenSSL development files (libssl-dev on Ubuntu).
+
+```sh
+python3 -B -m unittest discover -s reference -v
+```
+
+The [ESP-NOW discovery diagnostic](DISCOVERY.md) has a separate packet format and volatile peer table. Neither radio operation nor hardware behavior has been validated.
 
 [Component roadmap](ROADMAP.md) · [System proposal](https://github.com/railruntime/architecture/blob/main/SYSTEM_CONTEXT.md) · [Contributing](https://github.com/railruntime/.github/blob/main/CONTRIBUTING.md)
 
 Start with the [standalone exchange and acceptance cases](STANDALONE.md) for the first throttle and decoder review.
 
+[Wired pairing and authenticated probes](PAIRING.md) are a separate diagnostic. The setup utility needs pySerial from the ESP-IDF environment.
+
+[Wireless simulated control](WIRELESS.md) uses the stored binding and authenticates every offer, command and reply. This separate image has no physical motor output.
+
 ## License
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Protocol specifications, message definitions, schemas and [standalone scenarios](STANDALONE.md) are licensed under [Apache-2.0](LICENSE). Put executable examples and reference implementations under [reference/](reference/README.md), where code is [GPL-3.0-only](reference/LICENSE). Implementers can work directly from the specification without using that code. Identify new normative Markdown specifications with an Apache-2.0 SPDX header.
+Protocol specifications, message definitions, schemas, interoperability vectors and [standalone scenarios](STANDALONE.md) are licensed under [Apache-2.0](LICENSE). Put executable examples and reference implementations under [reference/](reference/README.md), where code is [GPL-3.0-only](reference/LICENSE). Implementers can work directly from the specification without using that code. Identify new normative Markdown specifications with an Apache-2.0 SPDX header.
 
 General documentation, including this README, is [CC BY-SA 4.0](LICENSES/CC-BY-SA-4.0.txt). Third-party materials retain their own terms. See the [brand policy](https://github.com/railruntime/branding/blob/main/BRAND_USAGE.md) for names and marks.

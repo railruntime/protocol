@@ -2,7 +2,7 @@
 
 # Standalone control review
 
-Draft for throttle and decoder review. No encoding, timing value or radio transport is fixed. Run each future scenario with the server and hub absent.
+See the [draft control contract](CONTROL.md) for the proposed behavior and [host tests](reference/README.md) for simulation coverage. No encoding, timing value or radio transport is fixed. Run each future scenario with the server and hub absent.
 
 ## Proposed exchange
 
@@ -24,9 +24,10 @@ Draft for throttle and decoder review. No encoding, timing value or radio transp
 | S6 | Lose the link during motion, then reconnect | Decoder enters its defined safe state locally. Reconnection leaves motion inhibited. |
 | S7 | Repeat expired heartbeats or send incompatible versions | Invalid traffic cannot sustain motion authority. |
 | S8 | Reset the throttle with a nonzero stored target | No automatic replay or movement on pairing. |
+| S9 | Drop Stop and delay a previously issued Heartbeat | Supervision expires no later than the original ticket deadline. |
 
 For each case record both endpoint revisions, initial state, ordered messages, injected faults, decoder output trace, elapsed time, throttle display and result. Distinguish command receipt from a verified physical stop.
 
-## Decisions required before implementation
+## Decisions required before firmware implementation
 
 Define speed units, direction-change interlock, session ownership, authentication, stop scope and reset authority. Specify freshness across sequence rollover and reboot. Select watchdog timing and stopping profiles from reviewed measurements. Decide how to handle a lost stop packet while other traffic continues. A radio stop cannot substitute for independent power cutoff.

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Protocol checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run control scenarios and compare Python and C++ packets
+        run: python3 -B -m unittest discover -s reference -v
+      - name: Check C++ memory access and undefined behavior
+        run: SANITIZE=1 python3 -B -m unittest discover -s reference -p test_cpp.py

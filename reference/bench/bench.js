@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-only
+"use strict";
+const $ = (id) => document.getElementById(id);
+const pct = (n) => (n == null ? "—" : (n > 0 ? "+" : "") + n / 10 + "%");
+let current,
+  previousLog,
+  polling = false;
+function status(id, text, type = "") {
+  $(id).textContent = text;
+  $(id).className = "status " + type;
+}
+function error(message) {
+  $("error").textContent = message;
+  $("error").hidden = !message;
+}
+function draw(history) {
+  const canvas = $("plot");
+  const w = canvas.clientWidth,
+    h = canvas.clientHeight,
+    ratio = devicePixelRatio;
+  canvas.width = w * ratio;
+  canvas.height = h * ratio;
+  const c = canvas.getContext("2d");
+  c.scale(ratio, ratio);
+  const x = (age) => w - 15 - (age * (w - 65)) / 30;
+  const y = (demand) => 18 + ((1000 - demand) * (h - 54)) / 2000;
+  function line(x1, y1, x2, y2, color) {
+    c.beginPath();
+    c.moveTo(x1, y1);
+    c.lineTo(x2, y2);
+    c.strokeStyle = color;
+    c.stroke();
+  }
+  c.font = "12px monospace";
+  c.fillStyle = "#adbcba";
+  for (let age = 30; age >= 0; age -= w < 450 ? 10 : 5) {
+    line(x(age), y(-1000), x(age), y(1000), "#344043");
+    c.textAlign = "center";
+    c.fillText(age ? "−" + age + "s" : "Now", x(age), h - 12);
+  }
+  for (const demand of [-1000, -500, 0, 500, 1000]) {
+    line(x(30), y(demand), x(0), y(demand), demand ? "#384446" : "#637070");
+    c.textAlign = "right";
+    c.fillText(pct(demand), x(30) - 8, y(demand) + 4);
+  }
+  if (!history.length) {
+    c.textAlign = "center";
+    c.fillText("Waiting for telemetry", x(15), y(0) - 14);
+  }
+  c.lineWidth = 2.5;
+  let prior;
+  for (const [age, demand, boot] of history) {
+    if (prior && prior[0] - age < 1.1 && prior[2] === boot) {
+      line(x(prior[0]), y(prior[1]), x(age), y(prior[1]), "#ff9a4a");
+      line(x(age), y(prior[1]), x(age), y(demand), "#ff9a4a");
+    }
+    c.beginPath();
+    c.arc(x(age), y(demand), age < 0.6 ? 4 : 1.8, 0, 2 * Math.PI);
+    c.fillStyle = "#ffad6b";
+    c.fill();
+    prior = [age, demand, boot];
+  }
+}
+function render(s) {
+  const { decoder: d, cab: c, sample: t } = s;
+  const accepted = c?.state === "accepted";
+  const active = accepted && !d?.trip && !d?.inhibited && !!d;
+  if (!active && current?.cab?.state === "accepted") setTarget(0);
+  current = s;
+  $("clock").textContent = new Date().toTimeString().slice(0, 8);
+  $("mode").textContent = s.simulated
+    ? "Host simulation"
+    : "USB · Wireless boards";
+  $("hint").textContent =
+    !d || !c
+      ? "Waiting for the decoder and throttle consoles."
+      : d.trip
+        ? "Decoder fault active. Clear it before offering control again."
+        : !s.online
+          ? "Radio interrupted. Watch the decoder expire locally, or use Local stop."
+          : c.offer
+            ? "Offer received. Claim control before the decoder window closes."
+            : c.state === "uncertain"
+              ? "Waiting for a reply. Stop can interrupt a pending command."
+              : d.inhibited
+                ? "Start by offering control from the decoder, then claim it on the throttle."
+                : !accepted
+                  ? "No confirmed session. Use Local stop before offering control again."
+                  : "Control granted. Apply a target or send a manual keepalive.";
+  $("demand").textContent = pct(t?.demand);
+  $("motion").textContent = t
+    ? ["Unknown", "Stationary", "Moving"][t.motion]
+    : "Unknown";
+  $("age").textContent = t ? s.age + " ms" : "—";
+  for (const key of ["boot", "session", "seq"])
+    $(key).textContent = t?.[key] ?? "—";
+  status(
+    "verified",
+    t
+      ? t.trip
+        ? "Verified · Trip"
+        : "Verified"
+      : s.history.length
+        ? "Stale · Unknown"
+        : "Awaiting offer",
+    t ? (t.trip ? "bad" : "good") : "warn",
+  );
+  status(
+    "local",
+    !d ? "Offline" : d.trip ? "Tripped" : d.inhibited ? "Inhibited" : "Active",
+    d?.trip ? "bad" : d && !d.inhibited ? "good" : "",
+  );
+  status(
+    "cabState",
+    c?.offer
+      ? "Offer received"
+      : c
+        ? c.state[0].toUpperCase() + c.state.slice(1)
+        : "Offline",
+    accepted ? "good" : c?.state === "uncertain" ? "warn" : "",
+  );
+  $("ack").textContent = accepted ? pct(c.demand) : "—";
+  $("direct").textContent = pct(d?.demand);
+  $("offer").disabled = !d?.inhibited || d.trip || c?.offer;
+  $("claim").disabled = !c?.offer || d?.trip;
+  $("apply").disabled = $("keep").disabled = !active;
+  $("localStop").disabled = $("trip").disabled = !d;
+  $("stop").disabled = !c;
+  $("trip").textContent = d?.trip ? "Clear fault" : "Trip fault";
+  $("link").hidden = !s.simulated;
+  $("link").textContent = s.online ? "Interrupt radio" : "Restore radio";
+  draw(s.history);
+  const signature = JSON.stringify(s.events);
+  if (signature !== previousLog) {
+    previousLog = signature;
+    $("log").replaceChildren(
+      ...s.events.map(([time, source, text]) => {
+        const row = document.createElement("div");
+        row.className = "entry";
+        const stamp = document.createElement("span"),
+          label = document.createElement("b");
+        stamp.textContent = time;
+        label.textContent = source;
+        label.dataset.source = source;
+        row.append(stamp, label, document.createTextNode(text));
+        return row;
+      }),
+    );
+  }
+}
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    const r = await fetch("/state", { signal: AbortSignal.timeout(1200) });
+    if (!r.ok) throw Error();
+    render(await r.json());
+    if ($("error").textContent.startsWith("Disconnected")) error("");
+  } catch {
+    render({ simulated: current?.simulated, events: [], history: [] });
+    error("Disconnected from the bench. Device state is unknown.");
+  } finally {
+    polling = false;
+  }
+}
+async function send(target, command) {
+  error("");
+  try {
+    const r = await fetch("/command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target, command }),
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!r.ok) throw Error();
+    await poll();
+  } catch {
+    error("Command unconfirmed. Check the decoder console.");
+  }
+}
+function setTarget(number) {
+  $("range").value = number;
+  $("target").textContent = pct(number * 10);
+  $("apply").textContent = "Apply " + pct(number * 10);
+}
+document.querySelectorAll("[data-send]").forEach(
+  (b) =>
+    (b.onclick = () => {
+      if (b.id === "stop" || b.id === "localStop") setTarget(0);
+      send(...b.dataset.send.split(" "));
+    }),
+);
+$("range").oninput = (e) => setTarget(e.target.value);
+$("neutral").onclick = () => setTarget(0);
+$("apply").onclick = () =>
+  send("cab", "drive " + Number($("range").value) * 10);
+$("trip").onclick = () =>
+  send("decoder", current.decoder.trip ? "clear" : "trip");
+$("link").onclick = () => send("link", current.online ? "off" : "on");
+$("export").onclick = () => {
+  const a = document.createElement("a");
+  const blob = new Blob(
+    [JSON.stringify({ captured: new Date(), ...current }, null, 2)],
+    { type: "application/json" },
+  );
+  a.href = URL.createObjectURL(blob);
+  a.download = "railruntime-trace.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+poll();
+setInterval(poll, 250);

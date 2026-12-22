@@ -1,0 +1,260 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""RailRuntime bench. Local simulator by default, or two wired diagnostic consoles."""
+import argparse
+from collections import deque
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import threading
+import time
+import webbrowser
+
+ROOT = Path(__file__).resolve().parent
+PATTERNS = {
+    "decoder": r"RR SIM inhibited=([01]) trip=([01]) demand=(-?\d{1,4})",
+    "cab": r"RR CAB (accepted|inhibited|stale|uncertain|rejected) offer=([01]) acknowledged=(-?\d{1,4})",
+    "sample": r"RR TEL boot=(\d{1,20}) seq=(\d{1,20}) session=(\d{1,20}) demand=(-?\d{1,4}) motion=([012]) trip=([01])",
+}
+COMMANDS = {"decoder": {"offer", "stop", "trip", "clear"},
+            "cab": {"claim", "keep", "stop"}, "link": {"on", "off"}}
+
+
+class Bench:
+    def __init__(self, simulated):
+        self.simulated = simulated
+        self.lock = threading.Lock()
+        self.writes = threading.Lock()
+        self.events = deque(maxlen=100)
+        self.samples = deque(maxlen=60)
+        self.latest = {}
+        self.watermark = (0, 0)
+        self.ports = {}
+        self.online = True
+        self.stopping = threading.Event()
+        self.event("bench", "Host simulation started" if simulated else "Waiting for both serial consoles")
+
+    def event(self, source, message):
+        self.events.appendleft([time.strftime("%H:%M:%S"), source, message])
+
+    def parse(self, source, line):
+        with self.lock:
+            now = time.monotonic()
+            if line == "RR TEL unknown" and source in ("host", "cab"):
+                self.latest.pop("sample", None)
+                self.event("cab", "Telemetry expired")
+                return
+            if line in ("RR LINK on", "RR LINK off") and self.simulated:
+                self.online = line.endswith("on")
+                return
+            if line.startswith(("RR OFFLINE", "RR SEND_ERROR", "RR AUTH ERROR")):
+                self.event(source, line[:60])
+                return
+            for key, pattern in PATTERNS.items():
+                if source != "host" and source != ("cab" if key == "sample" else key):
+                    continue
+                match = re.fullmatch(pattern, line)
+                if not match:
+                    continue
+                fields = match.groups()
+                if key == "decoder":
+                    data = dict(inhibited=fields[0] == "1", trip=fields[1] == "1", demand=int(fields[2]))
+                elif key == "cab":
+                    data = dict(state=fields[0], offer=fields[1] == "1", demand=int(fields[2]))
+                else:
+                    data = dict(boot=fields[0], seq=fields[1], session=fields[2],
+                                demand=int(fields[3]), motion=int(fields[4]), trip=fields[5] == "1")
+                if abs(data["demand"]) > 1000:
+                    return
+                previous = self.latest.get(key, (0, None))[1]
+                if key == "sample":
+                    order = (int(data["boot"]), int(data["seq"]))
+                    if not all(order) or order <= self.watermark:
+                        return
+                    self.watermark = order
+                    self.samples.append((now, data["demand"], data["boot"]))
+                    if not previous or previous["boot"] != data["boot"]:
+                        self.event("cab", "Verified telemetry · boot " + data["boot"])
+                elif previous != data:
+                    percent = f"{data['demand'] / 10:g}%"
+                    if key == "decoder":
+                        label = "Fault tripped" if data["trip"] else (
+                            "Inhibited" if data["inhibited"] else "Active")
+                        self.event(key, f"{label} · demand {percent}")
+                    else:
+                        label = "Offer received" if data["offer"] else data["state"].capitalize()
+                        if data["state"] == "accepted":
+                            label += f" · acknowledged {percent}"
+                        self.event(key, label)
+                self.latest[key] = (now, data)
+                return
+
+    def snapshot(self):
+        with self.lock:
+            now = time.monotonic()
+            result = dict(simulated=self.simulated, online=self.online, events=list(self.events),
+                          history=[[round(now - t, 2), value, boot] for t, value, boot in self.samples
+                                   if now - t <= 30])
+            for key in PATTERNS:
+                when, data = self.latest.get(key, (0, None))
+                age = now - when
+                result[key] = data if age < (2 if key == "sample" else 4) else None
+                if key == "sample":
+                    result["age"] = int(age * 1000) if result[key] else None
+            return result
+
+    def write(self, target, command):
+        if target not in COMMANDS or (target == "link" and not self.simulated):
+            raise ValueError
+        if command not in COMMANDS[target] and not (
+                target == "cab" and re.fullmatch(r"drive -?\d{1,4}", command)
+                and abs(int(command[6:])) <= 1000):
+            raise ValueError
+        with self.writes:
+            port = self.ports["host" if self.simulated else target]
+            prefix = target + " " if self.simulated else ""
+            line = (prefix + command + "\n").encode("ascii")
+            with self.lock:
+                self.event(target, "Request · " + command)
+            if port.write(line) != len(line):
+                raise OSError("short write")
+
+    def read(self, source, port):
+        try:
+            while not self.stopping.is_set():
+                line = port.readline(256)
+                if not line:
+                    if self.simulated:
+                        break
+                    continue
+                self.parse(source, line.decode("ascii", errors="replace").strip())
+        except (OSError, ValueError):
+            pass
+        with self.lock:
+            self.event(source, "Connection closed")
+            for key in PATTERNS:
+                if source == "host" or source == ("cab" if key == "sample" else key):
+                    self.latest.pop(key, None)
+
+    def pulse(self):
+        while not self.stopping.wait(.1):
+            with self.writes:
+                try:
+                    self.ports["host"].write(b"tick\n")
+                    self.ports["host"].flush()
+                except (OSError, ValueError):
+                    return
+
+    def start(self, stack, decoder, throttle):
+        threads = []
+        child = None
+
+        def start_thread(target, *args):
+            thread = threading.Thread(target=target, args=args, daemon=True)
+            thread.start()
+            threads.append(thread)
+
+        def shutdown():
+            self.stopping.set()
+            if child is not None:
+                child.terminate()
+            for thread in threads:
+                thread.join(timeout=1)
+
+        if self.simulated:
+            tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            exe = tmp / "bench"
+            cpp = ROOT.parent / "cpp"
+            subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-I", cpp,
+                            ROOT / "simulator.cpp", cpp / "wire.cpp", cpp / "control.cpp",
+                            "-lcrypto", "-o", exe], check=True)
+            child = stack.enter_context(subprocess.Popen([exe], stdin=subprocess.PIPE,
+                                                        stdout=subprocess.PIPE, bufsize=0))
+            stack.callback(shutdown)
+            self.ports["host"] = child.stdin
+            start_thread(self.read, "host", child.stdout)
+            start_thread(self.pulse)
+        else:
+            import serial
+            for source, path in (("decoder", decoder), ("cab", throttle)):
+                port = stack.enter_context(serial.Serial(path, 115200, timeout=.4, write_timeout=.4))
+                self.ports[source] = port
+            stack.callback(shutdown)
+            for source, port in self.ports.items():
+                start_thread(self.read, source, port)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def respond(self, data, mime="application/json"):
+        self.send_response(200)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.headers.get("Host") != self.server.host:
+            return self.send_error(403)
+        if self.path == "/state":
+            return self.respond(json.dumps(self.server.bench.snapshot()).encode())
+        files = {"/": ("index.html", "text/html"), "/bench.css": ("bench.css", "text/css"),
+                 "/bench.js": ("bench.js", "text/javascript"),
+                 "/icon.svg": ("icon.svg", "image/svg+xml")}
+        if self.path not in files:
+            return self.send_error(404)
+        name, mime = files[self.path]
+        self.respond((ROOT / name).read_bytes(), mime)
+
+    def do_POST(self):
+        if (self.path != "/command" or self.headers.get("Host") != self.server.host or
+                self.headers.get("Origin") != "http://" + self.server.host or
+                self.headers.get("Content-Type") != "application/json"):
+            return self.send_error(403)
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 1 <= size <= 100:
+                raise ValueError
+            data = json.loads(self.rfile.read(size))
+            self.server.bench.write(data["target"], data["command"])
+        except (KeyError, ValueError, TypeError):
+            return self.send_error(400)
+        except OSError:
+            return self.send_error(503)
+        self.respond(b"{}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--decoder")
+    parser.add_argument("--throttle")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
+    if bool(args.decoder) != bool(args.throttle) or (args.decoder and args.decoder == args.throttle):
+        parser.error("Specify two distinct serial ports or neither.")
+    with ExitStack() as stack:
+        server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", args.port), Handler))
+        server.host = f"127.0.0.1:{server.server_port}"
+        server.bench = Bench(not args.decoder)
+        server.bench.start(stack, args.decoder, args.throttle)
+        url = "http://" + server.host
+        print("RailRuntime bench", url, flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

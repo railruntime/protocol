@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="/icon.svg" />
+    <title>RailRuntime · Control bench</title>
+    <link rel="stylesheet" href="/bench.css" />
+    <script src="/bench.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+          <path
+            stroke="#fff"
+            stroke-width="2.5"
+            d="M15 3 6 37M25 3l9 34M10 8h20M7 16h26M5 24h30M2 32h36"
+          />
+          <path
+            fill="#ff9a4a"
+            stroke="#202728"
+            stroke-width="3"
+            d="M13 9v22l17-11Z"
+          />
+        </svg>
+        <strong>RailRuntime</strong><span class="rule"></span
+        ><span class="subtitle">Control bench</span>
+        <span id="mode">Connecting…</span><span class="mono" id="clock"></span>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="heading">
+        <div>
+          <h1>Locomotive test bench</h1>
+          <p id="hint" aria-live="polite">Connecting to the local bench…</p>
+        </div>
+        <button id="stop" data-send="cab stop" class="danger">
+          <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+            <path
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              d="M6 1h8l5 5v8l-5 5H6l-5-5V6Z"
+            />
+            <path fill="currentColor" d="M6 6h8v8H6z" /></svg
+          >Emergency stop
+        </button>
+      </div>
+      <div id="error" role="alert" hidden></div>
+      <div class="columns">
+        <section class="scope">
+          <div class="title">
+            <h2>Decoder telemetry</h2>
+            <span id="verified" class="status">Awaiting offer</span>
+          </div>
+          <div class="instruments">
+            <div>
+              <label>Reported demand</label><strong id="demand">—</strong>
+            </div>
+            <div>
+              <label>Simulated motion</label
+              ><strong id="motion">Unknown</strong>
+            </div>
+            <div><label>Sample age</label><strong id="age">—</strong></div>
+          </div>
+          <div class="plot">
+            <canvas
+              id="plot"
+              aria-label="Authenticated decoder demand over the last thirty seconds"
+            ></canvas>
+          </div>
+          <div class="plotfooter mono">
+            <span>Boot <b id="boot">—</b></span
+            ><span>Session <b id="session">—</b></span
+            ><span>Sequence <b id="seq">—</b></span
+            ><span>2 Hz</span>
+          </div>
+        </section>
+        <section class="cab">
+          <div class="title">
+            <h2>Throttle</h2>
+            <span class="status" id="cabState">Offline</span>
+          </div>
+          <div class="pad">
+            <div class="row">
+              <button data-send="decoder offer" id="offer">
+                1. Offer control</button
+              ><button data-send="cab claim" id="claim">2. Claim</button>
+            </div>
+            <div class="target">
+              <label for="range">Target demand</label
+              ><output id="target" for="range">0%</output>
+            </div>
+            <input
+              id="range"
+              type="range"
+              min="-100"
+              max="100"
+              value="0"
+              step="1"
+            />
+            <div class="scale">
+              <span>Rev</span><button id="neutral">Zero</button><span>Fwd</span>
+            </div>
+            <div class="row">
+              <button id="apply" class="primary">Apply 0%</button
+              ><button id="keep" data-send="cab keep">Keep alive</button>
+            </div>
+            <div class="ack">
+              <span>Last acknowledged</span><b id="ack">—</b>
+            </div>
+            <p>
+              Manual supervision · 10 s window<br />Send a request every few
+              seconds to stay active.
+            </p>
+          </div>
+        </section>
+        <section class="events">
+          <div class="title">
+            <h2>Event log</h2>
+            <button id="export">Save trace ↓</button>
+          </div>
+          <div id="log" tabindex="0" aria-label="Recent events"></div>
+        </section>
+        <section class="faults">
+          <div class="title">
+            <h2>Decoder console</h2>
+            <span class="status" id="local">Offline</span>
+          </div>
+          <div class="pad">
+            <div class="ack"><span>Local demand</span><b id="direct">—</b></div>
+            <div class="row">
+              <button data-send="decoder stop" id="localStop">Local stop</button
+              ><button id="trip">Trip fault</button>
+            </div>
+            <button id="link" hidden>Interrupt radio</button>
+          </div>
+        </section>
+      </div>
+      <footer>
+        <span>Simulated motor only · No physical feedback</span
+        ><span>RR / WIRELESS 01</span>
+      </footer>
+    </main>
+  </body>
+</html>
