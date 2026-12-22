@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "pairing.hpp"
-#include <openssl/hmac.h>
+#include "test_mac.hpp"
 #include <cassert>
 #include <string>
 
@@ -12,20 +12,6 @@ struct Store {
     bool save(const Record& record) {
         if (writable) disk = record;
         return writable;
-    }
-};
-
-struct HostMac {
-    Keys keys;
-    bool sign(Frame& f) const {
-        unsigned length{};
-        return HMAC(EVP_sha256(), keys.data() + 32, 32, f.data(), signed_size,
-                    f.data() + signed_size, &length) && length == 32;
-    }
-    bool verify(Frame f) const {
-        const Frame original = f;
-        return sign(f) && CRYPTO_memcmp(f.data() + signed_size,
-                                       original.data() + signed_size, 32) == 0;
     }
 };
 
