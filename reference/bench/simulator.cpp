@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Host-only. No network or physical outputs. stdin is driven by the bench launcher.
-#include "link.hpp"
+#include "ownership.hpp"
+#include <sstream>
 #include "bench_report.hpp"
 #include <chrono>
 #include <iostream>
@@ -13,6 +14,7 @@ int main() {
     std::optional<Link> endpoints;
     std::uint32_t epoch = 0;
     Reporter reporter;
+    railruntime::simulation::Ownership control;
     const auto start = std::chrono::steady_clock::now();
     Tick next = 0;
     std::string line;
@@ -23,6 +25,7 @@ int main() {
             const char* cause = !epoch ? "start" : "restart";
             std::printf("RR BOOT decoder %s\nRR BOOT cab %s\n", cause, cause);
             endpoints.reset();
+            control.reset();
             reporter = Reporter{};
             next = now;
             std::puts("RR LINK on");
@@ -38,6 +41,7 @@ int main() {
         }
         auto& radio = *endpoints;
         radio.advance(now);
+        control.reconcile(radio);
         if (line.rfind("link ", 0) == 0) {
             const auto mode = line.substr(5);
             if (mode == "on") radio.loss = Link::Loss::none;
@@ -48,8 +52,21 @@ int main() {
             else continue;
             std::printf("RR LINK %s\n", mode.c_str());
         }
-        if (line.rfind("decoder ", 0) == 0) radio.local(line.substr(8), now);
-        if (line.rfind("cab ", 0) == 0) radio.send(line.substr(4), now);
+        if (line == "decoder offer" || line == "decoder web") {
+            control.offer(radio, line == "decoder web" ? "web" : "handheld", now);
+        } else if (line.rfind("decoder ", 0) == 0) {
+            radio.local(line.substr(8), now);
+            if (line != "decoder clear") control.reset();
+        } else if (line.rfind("cab ", 0) == 0) {
+            control.command(radio, "handheld", line.substr(4), now);
+        } else if (line.rfind("web ", 0) == 0) {
+            std::istringstream input(line.substr(4));
+            Tick version{};
+            std::string actor, command;
+            if (input >> version >> actor && std::getline(input >> std::ws, command) &&
+                (version == control.revision || command == "stop"))
+                control.command(radio, actor, command, now);
+        }
         if (now >= next) {
             radio.notify(radio.decoder.sample(now), now);
             next = now + sample_interval;
@@ -57,6 +74,9 @@ int main() {
         reporter.update(radio.cab, now);
         report(radio.decoder);
         report(radio.cab);
+        std::printf("RR CONTROL %llu %s %s %s %d\n",
+                    static_cast<unsigned long long>(control.revision), control.owner.c_str(),
+                    control.offered.c_str(), state(radio.cab.display()), radio.cab.acknowledged());
         radio.engineStats.report("decoder");
         radio.cabStats.report("cab");
         std::fflush(stdout);

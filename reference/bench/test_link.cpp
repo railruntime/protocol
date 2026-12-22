@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "link.hpp"
+#include "ownership.hpp"
 #include <cassert>
 
 using railruntime::simulation::Link;
@@ -17,7 +17,54 @@ static void stopped(const Link& l) {
     assert(l.decoder.inhibited() && l.decoder.motor() == 0);
 }
 
+static void handoff() {
+    railruntime::simulation::Ownership gate;
+    Link radio;
+    gate.offer(radio, "web", 0);
+    gate.command(radio, "handheld", "claim", 1);
+    stopped(radio);
+    gate.command(radio, "tab1", "claim", 2);
+    assert(gate.owner == "tab1" && !radio.decoder.motor());
+    gate.command(radio, "tab2", "drive 600", 3);
+    gate.command(radio, "handheld", "drive 600", 4);
+    assert(!radio.decoder.motor());
+    gate.command(radio, "tab1", "drive 300", 5);
+    gate.command(radio, "tab1", "handoff", 6);
+    assert(gate.owner == "tab1" && radio.decoder.motor() == 300);
+    gate.command(radio, "tab1", "drive 0", 7);
+    gate.command(radio, "tab1", "handoff", 8);
+    stopped(radio);
+    assert(gate.offered == "handheld" && gate.owner == "none");
+    gate.command(radio, "tab1", "claim", 9);
+    stopped(radio);
+    gate.command(radio, "handheld", "claim", 10);
+    gate.command(radio, "handheld", "handoff", 11);
+    assert(gate.offered == "web");
+    gate.command(radio, "tab2", "claim", 12);
+    radio.loss = Loss::replies;
+    gate.command(radio, "tab2", "drive 400", 13);
+    gate.command(radio, "tab2", "drive 0", 14);
+    assert(radio.decoder.motor() == 400 && radio.cab.display() == Display::uncertain);
+    gate.command(radio, "handheld", "stop", 15);
+    stopped(radio);
+    assert(gate.owner == "none" && gate.offered == "none");
+    for (const auto loss : {Loss::commands, Loss::replies}) {
+        Link l;
+        railruntime::simulation::Ownership controller;
+        controller.offer(l, "handheld", 0);
+        controller.command(l, "handheld", "claim", 1);
+        l.loss = loss;
+        controller.command(l, "handheld", "handoff", 2);
+        assert(controller.offered == "none");
+        l.advance(window + 2);
+        controller.reconcile(l);
+        stopped(l);
+        assert(controller.owner == "none");
+    }
+}
+
 int main() {
+    handoff();
     constexpr Tick deadline = 10 + window; // Drive consumes the ticket issued at claim.
     for (auto mode : {Loss::all, Loss::commands}) {
         Link l;

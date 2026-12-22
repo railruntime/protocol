@@ -24,6 +24,8 @@ The [diagnostics panel](reference/bench/README.md#device-diagnostics) records bo
 
 A signed loopback observation endpoint lets a local server monitor the simulated bench without receiving control privileges.
 
+The [host handoff model](reference/bench/README.md#browser-control-and-handoff) shares one paired cab between a simulated handheld and a browser. Review independent controller identities before extending beyond simulation.
+
 ## Next
 
 - Compare wired reset reasons and counters with observed resets, dropped traffic and storage failures on isolated boards.

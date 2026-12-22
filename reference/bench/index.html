@@ -89,6 +89,11 @@
                 1. Offer control</button
               ><button data-send="cab claim" id="claim">2. Claim</button>
             </div>
+            <div id="transfer" hidden>
+              <p id="ownership" role="status"></p>
+              <button id="webOffer" data-send="decoder web">Offer to browser</button>
+              <button id="handoff" data-send="cab handoff">Pass to browser</button>
+            </div>
             <div class="target">
               <label for="range">Target demand</label
               ><output id="target" for="range">0%</output>

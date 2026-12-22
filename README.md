@@ -14,6 +14,8 @@ See [power loss and recovery](PAIRING.md#power-loss-and-recovery) before combini
 
 The [optional observation endpoint](reference/bench/README.md#optional-server-observation) feeds the native server monitor in host simulation mode.
 
+[Browser control and handoff](reference/bench/README.md#browser-control-and-handoff) are opt-in and limited to the host simulator.
+
 ## Status
 
 [Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [ten interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. The [C++ control model](reference/cpp/README.md#standalone-control) runs both endpoints without a hub or server. Run the host tests from this directory with Python 3.10+ and a C++17 compiler with OpenSSL development files (libssl-dev on Ubuntu).

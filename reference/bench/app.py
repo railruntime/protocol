@@ -30,7 +30,10 @@ COMMANDS = {"bench": {"restart", "storage"}, "decoder": {"offer", "stop", "trip"
 
 
 class Bench:
-    def __init__(self, simulated):
+    def __init__(self, simulated, web_control=False):
+        self.web_control = simulated and web_control
+        self.control = None
+        self.used = {}
         self.simulated = simulated
         self.lock = threading.Lock()
         self.writes = threading.Lock()
@@ -92,6 +95,20 @@ class Bench:
     def parse(self, source, line):
         with self.lock:
             now = time.monotonic()
+            if source == "host" and self.web_control:
+                if line.startswith(("RR BOOT", "RR STORAGE_ERROR")):
+                    self.control = None
+                match = re.fullmatch(
+                    r"RR CONTROL (\d+) (none|handheld|[a-f0-9]{64}) (none|handheld|web) "
+                    r"(accepted|inhibited|stale|uncertain|rejected) (-?\d+)", line)
+                if match:
+                    revision, actor, offered, state, demand = match.groups()
+                    owner = actor if actor in ("none", "handheld") else "web"
+                    if not self.control or (owner, offered) != (self.control["owner"], self.control["offered"]):
+                        self.event("host", f"Owner · {owner} / Offer · {offered}")
+                    self.control = dict(revision=int(revision), actor=actor, owner=owner,
+                                        offered=offered, state=state, demand=int(demand))
+                    return
             if self.diagnostic(source, line):
                 return
             if line == "RR TEL unknown" and source in ("host", "cab"):
@@ -146,7 +163,7 @@ class Bench:
                 self.latest[key] = (now, data)
                 return
 
-    def snapshot(self):
+    def snapshot(self, signed=False):
         with self.lock:
             now = time.monotonic()
             result = dict(simulated=self.simulated, online=self.link != "off", link=self.link, events=list(self.events),
@@ -159,12 +176,50 @@ class Bench:
                 result[key] = data if age < (2 if key == "sample" else 4) else None
                 if key == "sample":
                     result["age"] = int(age * 1000) if result[key] else None
+            if self.control and result["cab"] and result["decoder"]:
+                result["control"] = self.control.copy()
+                if not signed:
+                    result["control"].pop("actor")
             return result
+
+    def remote(self, data, proof):
+        if not self.web_control:
+            raise ValueError
+        actor, command = data["actor"], data["command"]
+        if (not re.fullmatch("[a-f0-9]{64}", actor) or
+                (command not in ("claim", "handoff", "keep", "stop") and not
+                 (re.fullmatch(r"drive -?[0-9]{1,4}", command) and abs(int(command[6:])) <= 1000))):
+            raise ValueError
+        with self.writes:
+            now = time.time_ns() // 1000000
+            expires = data["expires"]
+            self.used = {k: v for k, v in self.used.items() if v > now}
+            if proof in self.used or not now < expires <= now + 1500:
+                raise ValueError
+            self.used[proof] = expires
+            with self.lock:
+                c = self.control
+                if not c or (command != "stop" and data["revision"] != c["revision"]):
+                    raise ValueError
+                if command == "claim":
+                    if c["offered"] != "web":
+                        raise ValueError
+                elif command != "stop":
+                    if c["actor"] != actor or c["state"] != "accepted":
+                        raise ValueError
+                    if command == "handoff" and c["demand"] != 0:
+                        raise ValueError
+                self.event("web", "Request · " + command)
+                line = f'web {c["revision"]} {actor} {command}\n'.encode("ascii")
+            if self.ports["host"].write(line) != len(line):
+                raise OSError("short write")
 
     def write(self, target, command):
         if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
             raise ValueError
-        if command not in COMMANDS[target] and not (
+        if self.web_control and (target, command) in (("decoder", "web"), ("cab", "handoff")):
+            pass
+        elif command not in COMMANDS[target] and not (
                 target == "cab" and re.fullmatch(r"drive -?\d{1,4}", command)
                 and abs(int(command[6:])) <= 1000):
             raise ValueError
@@ -262,9 +317,9 @@ class Handler(BaseHTTPRequestHandler):
             challenge = self.headers.get("X-Rail-Challenge", "")
             if not re.fullmatch("[0-9a-f]{32}", challenge):
                 return self.send_error(400)
-            state = self.server.bench.snapshot()
+            state = self.server.bench.snapshot(signed=True)
             observation = {key: state[key] for key in ("sample", "age", "diagnostics", "link")}
-            observation.update(instance=self.server.instance,
+            observation.update(instance=self.server.instance, control=state.get("control"),
                                ready=bool(state["decoder"] and state["cab"]),
                                trip=bool(state["decoder"] and state["decoder"]["trip"]))
             data = json.dumps(observation).encode()
@@ -287,6 +342,25 @@ class Handler(BaseHTTPRequestHandler):
         self.respond((ROOT / name).read_bytes(), mime)
 
     def do_POST(self):
+        if (self.path == "/control" and self.headers.get("Host") == self.server.host
+                and self.server.bench.web_control and self.server.monitor_key):
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= size <= 512:
+                    raise ValueError
+                raw = self.rfile.read(size)
+                proof = hmac.digest(self.server.monitor_key, b"control-v1:" + raw, "sha256").hex()
+                if not hmac.compare_digest(proof, self.headers.get("X-Rail-Proof", "")):
+                    return self.send_error(403)
+                data = json.loads(raw)
+                if data["instance"] != self.server.instance:
+                    raise ValueError
+                self.server.bench.remote(data, proof)
+            except (ValueError, TypeError, KeyError):
+                return self.send_error(409)
+            except OSError:
+                return self.send_error(503)
+            return self.respond(b"{}")
         if (self.path != "/command" or self.headers.get("Host") != self.server.host or
                 self.headers.get("Origin") != "http://" + self.server.host or
                 self.headers.get("Content-Type") != "application/json"):
@@ -310,6 +384,7 @@ def main():
     parser.add_argument("--throttle")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--web-control", action="store_true")
     args = parser.parse_args()
     if bool(args.decoder) != bool(args.throttle) or (args.decoder and args.decoder == args.throttle):
         parser.error("Specify two distinct serial ports or neither.")
@@ -321,9 +396,11 @@ def main():
         key = os.environ.pop("RAILRUNTIME_BENCH_KEY", "") if not args.decoder else ""
         if key and not re.fullmatch("[0-9a-f]{64}", key):
             parser.error("RAILRUNTIME_BENCH_KEY must contain 64 lowercase hex characters")
+        if args.web_control and not key:
+            parser.error("--web-control requires a keyed simulator without serial ports")
         server.monitor_key = bytes.fromhex(key)
         server.instance = secrets.token_hex(16)
-        server.bench = Bench(not args.decoder)
+        server.bench = Bench(not args.decoder, args.web_control)
         server.bench.start(stack, args.decoder, args.throttle)
         server.server_activate()
         url = "http://" + server.host

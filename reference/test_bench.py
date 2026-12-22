@@ -41,6 +41,23 @@ class Desktop(unittest.TestCase):
                 self.assertEqual(proof, expected.hex())
                 observation = json.loads(body)
                 self.assertNotIn("events", observation)
+                def post(data, proof):
+                    conn = HTTPConnection(server.host, timeout=2)
+                    try:
+                        conn.request("POST", "/control", data, {"X-Rail-Proof": proof})
+                        return conn.getresponse().status
+                    finally:
+                        conn.close()
+                payload = json.dumps(dict(command="claim", actor="f"*64, revision=9,
+                                          instance=server.instance, expires=int(time.time()*1000)+1000)).encode()
+                proof = hmac.digest(server.monitor_key, b"control-v1:" + payload, "sha256").hex()
+                self.assertEqual(post(payload, proof), 403)
+                server.bench = Bench(True, True)
+                server.bench.ports["host"] = BytesIO()
+                server.bench.parse("host", "RR CONTROL 9 none web inhibited 0")
+                self.assertEqual(post(payload, "bad"), 403)
+                self.assertEqual(post(payload, proof), 200)
+                self.assertEqual(post(payload, proof), 409)
                 self.assertEqual(observation["instance"], server.instance)
             finally:
                 server.shutdown()
@@ -81,6 +98,28 @@ class Desktop(unittest.TestCase):
         b.write("decoder", "stop")
         self.assertEqual(b.ports["cab"].getvalue(), b"drive -400\n")
         self.assertEqual(b.ports["decoder"].getvalue(), b"stop\n")
+
+    def test_signed_control_gate(self):
+        b = Bench(True, True)
+        b.ports["host"] = BytesIO()
+        actor = "a" * 64
+        b.parse("host", "RR CONTROL 8 none web inhibited 0")
+        req = dict(revision=8, actor=actor, command="claim", expires=int(time.time()*1000)+900)
+        b.remote(req, "proof")
+        self.assertEqual(b.ports["host"].getvalue(), f"web 8 {actor} claim\n".encode())
+        with self.assertRaises(ValueError):
+            b.remote(req, "proof")
+        b.parse("host", f"RR CONTROL 9 {actor} none accepted 350")
+        req.update(revision=9, command="drive 400")
+        for change in [dict(revision=8), dict(actor="b"*64), dict(command="handoff"),
+                       dict(command="drive 42\nstop"), dict(expires=1), dict(command="drive 1001")]:
+            with self.assertRaises(ValueError):
+                b.remote(req | change, str(change))
+        for bench in [Bench(False, True), Bench(True)]:
+            with self.assertRaises(ValueError):
+                bench.remote(req, "test")
+            with self.assertRaises(ValueError):
+                bench.write("decoder", "web")
 
     def test_usb_diagnostics(self):
         b = Bench(False)

@@ -94,7 +94,8 @@ function render(s) {
   diagnostics(s);
   const { decoder: d, cab: c, sample: t } = s;
   const accepted = c?.state === "accepted";
-  const active = accepted && !d?.trip && !d?.inhibited && !!d;
+  const gate = s.control;
+  const active = (!gate || gate.owner === "handheld") && accepted && !d?.trip && !d?.inhibited && !!d;
   if (!active && current?.cab?.state === "accepted") setTarget(0);
   current = s;
   $("clock").textContent = new Date().toTimeString().slice(0, 8);
@@ -154,7 +155,18 @@ function render(s) {
   $("ack").textContent = accepted ? pct(c.demand) : "—";
   $("direct").textContent = pct(d?.demand);
   $("offer").disabled = !d?.inhibited || d.trip || c?.offer;
-  $("claim").disabled = !c?.offer || d?.trip;
+  $("claim").disabled = !c?.offer || d?.trip || (!!gate && gate.offered !== "handheld");
+  $("transfer").hidden = !gate;
+  if (gate) {
+    const web = gate.owner === "web";
+    $("ownership").textContent = web ? "Browser controls this decoder" :
+      gate.offered === "web" ? "Waiting for the browser to claim" :
+      gate.owner === "handheld" ? "Handheld control · Apply zero before passing" :
+      gate.offered === "handheld" ? "Handheld may claim" : "No owner";
+    $("webOffer").disabled = !d?.inhibited || d.trip || gate.offered !== "none";
+    $("handoff").disabled = !active || c.demand !== 0;
+    if (web || gate.offered === "web") $("hint").textContent = $("ownership").textContent;
+  }
   $("apply").disabled = $("keep").disabled = !active;
   $("localStop").disabled = $("trip").disabled = !d;
   $("stop").disabled = !c;
