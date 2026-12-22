@@ -2,7 +2,7 @@
 
 # Direct locomotive control · draft 1
 
-**Proposal for simulation and review.** One throttle addresses one decoder. There is no server, hub, simulation clock or network time dependency. This draft defines logical messages only. No ESP-NOW frame format, pairing method, physical watchdog duration or motor behavior is approved.
+**Proposal for simulation and review.** One throttle addresses one decoder. There is no server, hub, simulation clock or network time dependency. This draft defines logical messages. See the [experimental datagram layout](WIRE.md) for one possible encoding. No ESP-NOW frame format, pairing method, physical watchdog duration or motor behavior is approved.
 
 ## Why use a decoder-issued challenge?
 
@@ -15,6 +15,7 @@ A sequence number detects reordering but cannot date a never-delivered packet. A
 | version | Exact draft version 1. No negotiation or fallback. |
 | sender, target | Stable logical identifiers for the throttle and decoder, independent of transport addresses. |
 | boot | Fresh decoder incarnation. Never reuse after reboot. |
+| request_id | Unique request correlation ID per throttle and decoder boot, preserved on retransmission. |
 | kind | Claim, Drive, Heartbeat or Stop. |
 | session | Decoder-issued exclusive grant ID within this boot. Zero for Claim and Stop. |
 | ticket | Single-use challenge within this boot. Zero for Stop. |

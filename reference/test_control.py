@@ -6,8 +6,10 @@ from control import Decoder, Request, Throttle
 
 
 class Control(unittest.TestCase):
+    decoder_type = Decoder
+
     def setUp(self):
-        self.d = Decoder("77", {"A", "B"}, window=10)
+        self.d = self.decoder_type("77", {"A", "B"}, window=10)
         self.t = Throttle("A")
         self.d.standstill = True
         self.claim = self.t.claim("77", self.d.boot, self.d.authorize("A"))

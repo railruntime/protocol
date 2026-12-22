@@ -14,6 +14,7 @@ class Request:
     ticket: int = 0
     demand: int = 0
     version: int = 1
+    request_id: int = 1
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,7 @@ class Decoder:
 class Throttle:
     def __init__(self, name):
         self.name = name
+        self.serial = 0
         self.reset()
 
     def reset(self):
@@ -154,8 +156,9 @@ class Throttle:
 
     def _send(self, kind, demand):
         self.display = "uncertain"
+        self.serial += 1
         self.pending = Request(self.name, self.target, self.boot, kind,
-                               self.session, self.ticket, demand)
+                               self.session, self.ticket, demand, request_id=self.serial)
         return self.pending
 
     def stop(self, target, boot):
