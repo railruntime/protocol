@@ -10,6 +10,8 @@ python3 -B -m unittest discover -s reference -v
 
 [wire.py](wire.py) implements the [datagram draft](../WIRE.md). [test_wire.py](test_wire.py) exercises serialized commands and replies, malformed frames, acknowledgement correlation and telemetry expiry. The monitor is separate from the command display. The harness supplies offers directly and tests Offer encoding separately.
 
+The [C++ endpoints](cpp/README.md#standalone-control) run their own S1–S9 scenarios through the wire codec. They also exercise throttle expiry, finite counters and permission checks. The Python model uses unbounded integers and does not implement the C++ throttle timer.
+
 Advance the decoder clock during silence. The harness supplies trusted identity, standstill and fault inputs. All provisioned peers can request a stop. The throttle display describes command acknowledgement only. It has no telemetry freshness timer yet. The decoder boot counter survives simulated reboot within one instance only. Restarting Python starts a new simulation.
 
 No physical output, radio, persistent identity, authentication or real-time scheduling is implemented. Never use this model to drive a motor.

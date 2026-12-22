@@ -4,7 +4,7 @@ Define transport-independent device contracts. ESP-NOW is a first candidate with
 
 ## Status
 
-[Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [ten interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. Run the host tests from this directory with Python 3.10+ and a C++17 compiler.
+[Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [ten interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. The [C++ control model](reference/cpp/README.md#standalone-control) runs both endpoints without a hub or server. Run the host tests from this directory with Python 3.10+ and a C++17 compiler.
 
 ```sh
 python3 -B -m unittest discover -s reference -v
