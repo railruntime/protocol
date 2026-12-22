@@ -9,6 +9,7 @@ using control::Tick;
 using control::Outbound;
 using control::Display;
 using Frame = std::array<std::uint8_t, 4 + wire::max_size + 32>;
+constexpr Tick sample_interval = 500, sample_timeout = 2000;
 constexpr Tick window = 10000;  // Milliseconds for manual bench input only.
 
 inline std::string_view name(const pairing::Identity& i) {
@@ -41,7 +42,20 @@ Outbound open(const Record& r, Mac& mac, const pairing::Address& source, const F
 class SimulatedDecoder {
 public:
     SimulatedDecoder(const Record& r, Tick boot)
-        : decoder_(name(r.local), boot, window), peer_{name(r.peer), true, true} {}
+        : decoder_(name(r.local), boot, window), peer_{name(r.peer), true, true} {
+        std::memcpy(sample_.sender, r.local.id.data(), 12);
+        std::memcpy(sample_.target, r.peer.id.data(), 12);
+        sample_.boot = boot;
+    }
+
+    // Sampling advances local time but cannot issue or renew a ticket.
+    Outbound sample(Tick now) {
+        advance(now);
+        if (sequence_ == UINT64_MAX) return {};
+        sample_.body = wire::Telemetry{++sequence_, decoder_.session(), decoder_.demand(),
+            motor_ ? wire::Motion::moving : wire::Motion::stationary, decoder_.tripped()};
+        return sample_;
+    }
 
     void advance(Tick now) {
         decoder_.advance(now);
@@ -76,6 +90,8 @@ public:
 private:
     control::Decoder decoder_;
     control::Peer peer_;
+    wire::Message sample_{};
+    Tick sequence_{};
     int motor_{};
 };
 
@@ -97,12 +113,28 @@ public:
         advance(now);
         const auto m = open(r, mac, source, f);
         if (!m) return false;
+        if (const auto* sample = std::get_if<wire::Telemetry>(&m->body)) {
+            if (m->boot > boot_) {
+                // A newer authenticated incarnation invalidates the old view.
+                // Only an explicit offer can bind a cab to the new boot.
+                floor_ = std::max(floor_, m->boot);
+                offer_.reset();
+                if (throttle_) throttle_->reset();
+                return false;
+            }
+            if (m->boot != boot_ || boot_ < floor_ || sample->sequence <= last_.sequence)
+                return false;
+            last_ = *sample;
+            received_ = now;
+            return true;
+        }
         if (const auto* offer = std::get_if<wire::Offer>(&m->body)) {
-            if (m->boot < boot_ || (m->boot == boot_ && offer->ticket <= highest_))
+            if (m->boot < floor_ || m->boot < boot_ || (m->boot == boot_ && offer->ticket <= highest_))
                 return false;
             // Only a new local decoder authorization can generate a later offer.
             if (m->boot != boot_) {
                 boot_ = m->boot;
+                last_ = {};
                 throttle_.emplace(local_, peer_, boot_, window, serial_);
             } else {
                 throttle_->reset();
@@ -149,6 +181,13 @@ public:
         return packet;
     }
 
+    Tick boot() const { return boot_; }
+    const wire::Telemetry* telemetry(Tick now) const {
+        if (!last_.sequence || boot_ < floor_ || now - received_ >= sample_timeout)
+            return nullptr;
+        return &last_;
+    }
+
     bool offered() const { return offer_.has_value(); }
     Display display() const { return throttle_ ? throttle_->display() : Display::inhibited; }
     int acknowledged() const { return throttle_ ? throttle_->acknowledged_demand() : 0; }
@@ -156,6 +195,8 @@ private:
     std::string_view local_, peer_;
     Tick base_, serial_, boot_{}, highest_{}, offered_{};
     std::optional<control::Throttle> throttle_;
+    wire::Telemetry last_{};
+    Tick received_{}, floor_{};
     Outbound offer_;
 };
 }  // namespace railruntime::wireless

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "wireless.hpp"
-#include "wireless_control.hpp"
+#include "bench_report.hpp"
+#include <type_traits>
 #include "link.hpp"
 
 namespace railruntime::wireless {
@@ -25,40 +26,24 @@ void send(const Record& r, Mac& mac, const Outbound& packet) {
     else std::puts("RR AUTH ERROR");
 }
 
-const char* state(Display value) {
-    switch (value) {
-        case Display::accepted: return "accepted";
-        case Display::uncertain: return "uncertain";
-        case Display::rejected: return "rejected";
-        case Display::stale: return "stale";
-        default: return "inhibited";
-    }
-}
-
-void report(const Cab& cab) {
-    std::printf("RR CAB %s offer=%d acknowledged=%d\n",
-                state(cab.display()), cab.offered(), cab.acknowledged());
-}
-
-void report(const SimulatedDecoder& decoder) {
-    std::printf("RR SIM inhibited=%d trip=%d demand=%d\n",
-                decoder.inhibited(), decoder.tripped(), decoder.motor());
-}
-
 template<class Device>
 void serve(Device& device, const Record& r, Mac& mac) {
     char line[24]{};
     std::size_t used = 0;
     Tick next = 0;
+    [[maybe_unused]] Tick next_sample = 0;
+    [[maybe_unused]] Reporter reporter;
     for (;;) {
         const auto now = static_cast<Tick>(esp_timer_get_time() / 1000);
         device.advance(now);
+        bool busy = false;
         char text[32];
         const auto count = read(STDIN_FILENO, text, sizeof text);
         for (int i = 0; i < count; ++i) {
             const auto c = text[i];
             if (c == '\r' || c == '\n') {
                 if (used && used <= sizeof line) {
+                    busy = true;
                     send(r, mac, device.input({line, used}, now));
                     report(device);
                 }
@@ -71,9 +56,18 @@ void serve(Device& device, const Record& r, Mac& mac) {
         }
         Radio::Packet packet{};
         if (xQueueReceive(Radio::inbox, &packet, 0) == pdTRUE) {
+            busy = true;
             auto result = device.receive(r, mac, packet.source, packet.frame, now);
             if constexpr (std::is_same_v<Device, SimulatedDecoder>) send(r, mac, result);
             if (result) report(device);
+        }
+        if constexpr (std::is_same_v<Device, SimulatedDecoder>) {
+            if (!busy && now >= next_sample) {
+                send(r, mac, device.sample(now));
+                next_sample = now + sample_interval;
+            }
+        } else {
+            reporter.update(device, now);
         }
         if (now >= next) {
             report(device);

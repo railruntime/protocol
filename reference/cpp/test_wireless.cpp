@@ -1,33 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "wireless_control.hpp"
-#include "test_mac.hpp"
+#include "../bench/fixture.hpp"
 #include <cassert>
 
 using namespace railruntime::wireless;
 using namespace railruntime::pairing;
 using Packet = railruntime::wireless::Frame;
 
-struct Bench {
-    Identity engine{Role::decoder, {}, {2,0,0,0,0,1}};
-    Identity throttle{Role::throttle, {}, {2,0,0,0,0,2}};
-    Record d{}, t{};
-    HostMac dm{}, tm{};
-    Bench() {
-        engine.id.fill('D');
-        throttle.id.fill('T');
-        Keys keys{};
-        keys.fill(0x37);
-        d = {1, engine, throttle, keys};
-        t = {1, throttle, engine, keys};
-        dm.keys = tm.keys = keys;
-    }
-
-    Packet packet(const Outbound& m, bool from_cab) {
-        Packet f{};
-        assert(m && seal(from_cab ? t : d, from_cab ? tm : dm, *m, f));
-        return f;
-    }
-};
+using railruntime::simulation::Bench;
 
 struct Run : Bench {
     SimulatedDecoder decoder{d, 1};
@@ -151,7 +131,39 @@ void local_safety() {
     assert(l.cab.display() == Display::rejected && l.decoder.inhibited());
 }
 
+void telemetry() {
+    Run l;
+    auto first = l.packet(l.decoder.sample(10), false);
+    auto next = l.packet(l.decoder.sample(510), false);
+    assert(l.notify(next, 511));
+    auto sample = l.cab.telemetry(511);
+    assert(sample && sample->sequence == 2 && sample->demand == 250 && sample->session);
+    assert(sample->motion == railruntime::wire::Motion::moving);
+    assert(!l.notify(first, 512) && !l.notify(next, 513));
+    auto damaged = l.packet(l.decoder.sample(1000), false);
+    damaged[56] ^= 1;
+    assert(!l.notify(damaged, 1001));
+    assert(l.cab.telemetry(2510) && !l.cab.telemetry(2511));
+    assert(!l.notify(next, 2600) && !l.cab.telemetry(2600));
+    assert(l.notify(l.packet(l.decoder.sample(10003), false), 10003));
+    assert(l.decoder.inhibited() && l.cab.telemetry(10003)->session == 0);
+    l.decoder.input("trip", 10004);
+    assert(l.notify(l.packet(l.decoder.sample(10005), false), 10005));
+    assert(l.cab.telemetry(10005)->tripped);
+    assert(l.cab.display() == Display::stale);
+
+    SimulatedDecoder fresh(l.d, 2);
+    auto reboot = l.packet(fresh.sample(1), false);
+    assert(!l.notify(reboot, 10006) && !l.cab.telemetry(10006));
+    assert(!l.notify(l.offer, 10007) && !l.cab.input("keep", 10007));
+    assert(l.notify(l.packet(fresh.input("offer", 2), false), 10008));
+    assert(l.notify(l.packet(fresh.sample(3), false), 10009));
+    assert(l.cab.telemetry(10009)->sequence == 2 && l.cab.boot() == 2);
+    assert(!l.notify(next, 10010));
+}
+
 int main() {
+    telemetry();
     normal_and_stop();
     authentication();
     lost_stop();
