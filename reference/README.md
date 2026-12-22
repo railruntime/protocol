@@ -1,5 +1,15 @@
-# Reference implementations
+# Standalone control simulation
 
-Original executable reference code, sample clients and implementation tests belong here under [GPL-3.0-only](LICENSE). This directory currently contains no implementation. Keep permissive schemas outside this tree. Document generated code inputs and generator terms separately.
+Run from the protocol repository root with Python 3.10+ and no additional dependencies.
 
-This README is [CC BY-SA 4.0](../LICENSES/CC-BY-SA-4.0.txt).
+```sh
+python3 -B -m unittest discover -s reference -v
+```
+
+[control.py](control.py) models the decoder and handheld throttle in [draft 1](../CONTROL.md). [test_control.py](test_control.py) injects delivery, loss, reordering, identity mismatches and resets. Tests S1–S9 follow the [acceptance cases](../STANDALONE.md). The fixture uses decoder 77, provisioned peers A and B, a ten-tick window and an explicit initial standstill observation.
+
+Advance the decoder clock during silence. The harness supplies trusted identity, standstill and fault inputs. All provisioned peers can request a stop. The throttle display describes command acknowledgement only. It has no telemetry freshness timer yet. The decoder boot counter survives simulated reboot within one instance only. Restarting Python starts a new simulation.
+
+No physical output, radio, persistent identity, authentication or real-time scheduling is implemented. Never use this model to drive a motor.
+
+Executable code and tests here are [GPL-3.0-only](LICENSE). This README is [CC BY-SA 4.0](../LICENSES/CC-BY-SA-4.0.txt).

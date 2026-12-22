@@ -4,7 +4,13 @@ Define transport-independent device contracts. ESP-NOW is a first candidate with
 
 ## Status
 
-Planning only. No implementation or validation results are included.
+[Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). Run the standalone tests from this directory with Python 3.10+.
+
+```sh
+python3 -B -m unittest discover -s reference -v
+```
+
+No radio, firmware or hardware has been validated.
 
 [Component roadmap](ROADMAP.md) · [System proposal](https://github.com/railruntime/architecture/blob/main/SYSTEM_CONTEXT.md) · [Contributing](https://github.com/railruntime/.github/blob/main/CONTRIBUTING.md)
 
