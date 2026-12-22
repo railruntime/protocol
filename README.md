@@ -4,7 +4,7 @@ Define transport-independent device contracts. ESP-NOW is a first candidate with
 
 ## Status
 
-[Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [ten interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. The [C++ control model](reference/cpp/README.md#standalone-control) runs both endpoints without a hub or server. Run the host tests from this directory with Python 3.10+ and a C++17 compiler.
+[Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [ten interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. The [C++ control model](reference/cpp/README.md#standalone-control) runs both endpoints without a hub or server. Run the host tests from this directory with Python 3.10+ and a C++17 compiler with OpenSSL development files (libssl-dev on Ubuntu).
 
 ```sh
 python3 -B -m unittest discover -s reference -v
@@ -15,6 +15,8 @@ The [ESP-NOW discovery diagnostic](DISCOVERY.md) has a separate packet format an
 [Component roadmap](ROADMAP.md) · [System proposal](https://github.com/railruntime/architecture/blob/main/SYSTEM_CONTEXT.md) · [Contributing](https://github.com/railruntime/.github/blob/main/CONTRIBUTING.md)
 
 Start with the [standalone exchange and acceptance cases](STANDALONE.md) for the first throttle and decoder review.
+
+[Wired pairing and authenticated probes](PAIRING.md) are a separate diagnostic. The setup utility needs pySerial from the ESP-IDF environment.
 
 ## License
 

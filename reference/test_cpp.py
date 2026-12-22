@@ -54,6 +54,9 @@ class CppWire(unittest.TestCase):
                            cwd=ROOT / "cpp", check=True)
             return subprocess.check_output([runner], input=stdin).decode("ascii").splitlines()
 
+    def test_pairing(self):
+        self.run_cpp(["test_pairing.cpp", "-lcrypto"])
+
     def test_discovery(self):
         self.run_cpp(["test_discovery.cpp"])
 

@@ -10,7 +10,11 @@ The C++ decoder and throttle now exercise S1–S9 through serialized packets. Th
 
 The [discovery diagnostic](DISCOVERY.md) is isolated from control. Host tests cover packet parsing, registration, conflicts and expiry.
 
+The [pairing diagnostic](PAIRING.md) exercises wired provisioning, persistent identity and authenticated liveness. It grants no control rights.
+
 ## Next
+
+- Verify pairing and revocation across power cycles, interrupted writes and console resets on isolated boards. Review key storage and provisioning before designing authenticated control traffic.
 
 - Replay vectors on target and run the discovery checklist on isolated boards. Keep diagnostic peer records separate from future authenticated control.
 - Extend receipt-time telemetry expiry to the throttle UI and recovery after a lost acknowledgement. Record traces from both endpoints.

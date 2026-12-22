@@ -1,6 +1,6 @@
 # Standalone control simulation
 
-Run from the protocol repository root with Python 3.10+ and a C++17 compiler. The [C++ guide](cpp/README.md) covers integration and sanitizer checks.
+Run from the protocol repository root with Python 3.10+ and a C++17 compiler with OpenSSL headers and libcrypto. The [C++ guide](cpp/README.md) covers integration and sanitizer checks.
 
 ```sh
 python3 -B -m unittest discover -s reference -v
@@ -17,3 +17,5 @@ Advance the decoder clock during silence. The harness supplies trusted identity,
 No physical output, radio, persistent identity, authentication or real-time scheduling is implemented. Never use this model to drive a motor.
 
 Executable code and tests here are [GPL-3.0-only](LICENSE). This README is [CC BY-SA 4.0](../LICENSES/CC-BY-SA-4.0.txt).
+
+See [pairing](../PAIRING.md) for operator approval, recovery and limitations of the separate diagnostic.
