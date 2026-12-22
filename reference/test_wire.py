@@ -12,6 +12,7 @@ claim = Request("A", "77", 1, "claim", ticket=1)
 drive = Request("A", "77", 1, "drive", 1, 2, -250, request_id=2)
 beat = Request("A", "77", 1, "heartbeat", 1, 3, request_id=3)
 sample = Telemetry("77", "A", 1, 1, 1, -250, 0, False)
+lamp = Request("A", "77", 1, "function", 1, 4, 8, request_id=5)
 CASES = {
     "offer": Offer("77", "A", 1, 1),
     "claim": claim,
@@ -22,6 +23,9 @@ CASES = {
     "heartbeat": beat,
     "stop": Request("A", "77", 1, "stop", request_id=4),
     "telemetry": sample,
+    "lamp": lamp,
+    "lamp_ack": Reply(lamp, "accepted", 1, 1, 5, -250),
+    "functions": replace(sample, sequence=3, functions=1),
     "trip": Telemetry("77", "A", 1, 2, 0, 0, 2, True),
 }
 
@@ -66,6 +70,24 @@ class Wire(unittest.TestCase):
                 self.assertEqual(encode(message), data)
                 self.assertEqual(decode(data), message)
 
+    def test_function_output_and_deadline(self):
+        decoder = Decoder("77", ["A"], 10000)
+        decoder.authorize("A")
+        decoder.standstill = True
+        for i, request in enumerate((claim, drive, beat, lamp)):
+            self.assertEqual(decoder.receive(request, "A", i).result, "accepted")
+        self.assertEqual((decoder.functions, decoder.demand), (1, -250))
+        pulse = replace(lamp, request_id=6, ticket=5, demand=10)
+        decoder.receive(pulse, "A", 100)
+        self.assertEqual(decoder.receive(pulse, "A", 1099).result, "ticket")
+        self.assertEqual(decoder.functions, 5)
+        decoder.advance(1100)
+        self.assertEqual(decoder.functions, 1)
+        decoder.advance(10003)
+        self.assertEqual(decoder.functions, 0)
+        with self.assertRaises(ValueError):
+            encode(replace(sample, session=0, demand=0, functions=1))
+
     def test_exact_lengths(self):
         for message in CASES.values():
             data = encode(message)
@@ -77,7 +99,7 @@ class Wire(unittest.TestCase):
 
     def test_bad_fields(self):
         for name, offset, value in [
-            ("claim", 0, 0), ("claim", 3, 8), ("claim", 4, 255),
+            ("lamp", 61, 16), ("claim", 0, 0), ("claim", 3, 8), ("claim", 4, 255),
             ("claim", 6, 65), ("claim", 35, 0), ("claim", 43, 0),
             ("claim", 51, 1), ("heartbeat", 61, 1), ("stop", 59, 1),
             ("reverse", 60, 4), ("granted", 36, 7), ("duplicate", 37, 99),

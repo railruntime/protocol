@@ -4,12 +4,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <variant>
+#include <optional>
 
 namespace railruntime::wire {
 
 inline constexpr std::size_t max_size = 90;
 
-enum class Operation : std::uint8_t { claim = 1, drive, heartbeat, stop };
+enum class Operation : std::uint8_t { claim = 1, drive, heartbeat, stop, function = 8 };
 enum class Result : std::uint8_t {
     accepted, identity, target, format, version, boot, kind, demand,
     ticket, offer, session, direction
@@ -39,6 +40,7 @@ struct Telemetry {
     std::int16_t demand{};
     Motion motion{};
     bool tripped{};
+    std::optional<std::uint8_t> functions{};
 };
 
 struct Message {

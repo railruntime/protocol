@@ -36,6 +36,7 @@ void Decoder::inhibit() noexcept {
     session_ = ticket_ = expires_ = deadline_ = 0;
     demand_ = 0;
     direction_ = 0;
+    functions_ = 0;
     peer_ = detail::Id{};
 }
 
@@ -51,6 +52,7 @@ void Decoder::advance(Tick now) noexcept {
         return;
     }
     now_ = now;
+    if (now - whistle_start_ >= 1000) functions_ &= 0xfb;
     if (ticket_ && now >= deadline_) inhibit();
 }
 
@@ -92,7 +94,16 @@ Result Decoder::apply(const Command& c, Peer peer, Motion feedback) noexcept {
         session_ = ticket_;
     } else {
         if (!peer_.matches(peer.id) || c.session != session_) return Result::session;
-        if (c.operation == Operation::drive) {
+        if (c.operation == Operation::function) {
+            // Bits 0–2 select the output. Bit 3 sets the desired state.
+            const auto mask = static_cast<std::uint8_t>(1u << (c.demand & 7));
+            if (c.demand & 8) {
+                functions_ |= mask;
+                if (mask == 4) whistle_start_ = now_;
+            } else {
+                functions_ &= static_cast<std::uint8_t>(~mask);
+            }
+        } else if (c.operation == Operation::drive) {
             if (c.demand) {
                 const int sign = c.demand > 0 ? 1 : -1;
                 if (sign != direction_ && (demand_ || feedback != Motion::stationary)) {
@@ -179,6 +190,12 @@ Outbound Throttle::drive(int demand, Tick now) noexcept {
     advance(now);
     if (display_ != Display::accepted || demand < -1000 || demand > 1000) return {};
     return send(Operation::drive, static_cast<std::int16_t>(demand));
+}
+
+Outbound Throttle::function(int code, Tick now) noexcept {
+    advance(now);
+    if (display_ != Display::accepted || code < 0 || code > 15) return {};
+    return send(Operation::function, static_cast<std::int16_t>(code));
 }
 
 Outbound Throttle::heartbeat(Tick now) noexcept {

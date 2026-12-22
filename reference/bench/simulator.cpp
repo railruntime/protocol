@@ -40,6 +40,7 @@ int main() {
             continue;
         }
         auto& radio = *endpoints;
+        const auto previous = radio.engineStats.rx;
         radio.advance(now);
         control.reconcile(radio);
         if (line.rfind("link ", 0) == 0) {
@@ -67,7 +68,7 @@ int main() {
                 (version == control.revision || command == "stop"))
                 control.command(radio, actor, command, now);
         }
-        if (now >= next) {
+        if (now >= next || radio.engineStats.rx != previous || line.rfind("decoder ", 0) == 0) {
             radio.notify(radio.decoder.sample(now), now);
             next = now + sample_interval;
         }

@@ -32,6 +32,10 @@ void examples() {
     print_frame({"A", "77", 1, Command{Operation::stop, 4, 0, 0, 0}});
     print_frame({"77", "A", 1, Telemetry{1, 1, -250, Motion::unknown, false}});
     print_frame({"77", "A", 1, Telemetry{2, 0, 0, Motion::moving, true}});
+    const Command lamp{Operation::function, 5, 1, 4, 8};
+    print_frame({"A", "77", 1, lamp});
+    print_frame({"77", "A", 1, Reply{lamp, 1, Result::accepted, 1, 5, -250}});
+    print_frame({"77", "A", 1, Telemetry{3, 1, -250, Motion::unknown, false, 1}});
 }
 
 void buffer_checks() {

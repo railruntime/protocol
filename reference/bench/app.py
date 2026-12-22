@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent
 PATTERNS = {
     "decoder": r"RR SIM inhibited=([01]) trip=([01]) demand=(-?\d{1,4})",
     "cab": r"RR CAB (accepted|inhibited|stale|uncertain|rejected) offer=([01]) acknowledged=(-?\d{1,4})",
-    "sample": r"RR TEL boot=(\d{1,20}) seq=(\d{1,20}) session=(\d{1,20}) demand=(-?\d{1,4}) motion=([012]) trip=([01])",
+    "sample": r"RR TEL boot=(\d{1,20}) seq=(\d{1,20}) session=(\d{1,20}) demand=(-?\d{1,4}) motion=([012]) trip=([01])(?: functions=([0-9]{1,3}))?",
 }
 RESET = ["Unknown", "Power on", "External", "Software", "Panic", "Interrupt watchdog",
          "Task watchdog", "Watchdog", "Deep sleep", "Brownout", "SDIO", "USB", "JTAG",
@@ -138,6 +138,11 @@ class Bench:
                 else:
                     data = dict(boot=fields[0], seq=fields[1], session=fields[2],
                                 demand=int(fields[3]), motion=int(fields[4]), trip=fields[5] == "1")
+                    if fields[6] is not None:
+                        functions = int(fields[6])
+                        if functions > 255 or (functions and not int(fields[2])):
+                            return
+                        data["functions"] = functions
                 if abs(data["demand"]) > 1000:
                     return
                 previous = self.latest.get(key, (0, None))[1]
@@ -188,6 +193,7 @@ class Bench:
         actor, command = data["actor"], data["command"]
         if (not re.fullmatch("[a-f0-9]{64}", actor) or
                 (command not in ("claim", "handoff", "keep", "stop") and not
+                 re.fullmatch(r"fn [0-7] [01]", command) and not
                  (re.fullmatch(r"drive -?[0-9]{1,4}", command) and abs(int(command[6:])) <= 1000))):
             raise ValueError
         with self.writes:
@@ -218,6 +224,8 @@ class Bench:
         if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
             raise ValueError
         if self.web_control and (target, command) in (("decoder", "web"), ("cab", "handoff")):
+            pass
+        elif target == "cab" and re.fullmatch(r"fn [0-7] [01]", command):
             pass
         elif command not in COMMANDS[target] and not (
                 target == "cab" and re.fullmatch(r"drive -?\d{1,4}", command)

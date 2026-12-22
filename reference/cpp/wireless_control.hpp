@@ -53,7 +53,7 @@ public:
         advance(now);
         if (sequence_ == UINT64_MAX) return {};
         sample_.body = wire::Telemetry{++sequence_, decoder_.session(), decoder_.demand(),
-            motor_ ? wire::Motion::moving : wire::Motion::stationary, decoder_.tripped()};
+            motor_ ? wire::Motion::moving : wire::Motion::stationary, decoder_.tripped(), decoder_.functions()};
         return sample_;
     }
 
@@ -165,6 +165,10 @@ public:
             offer_.reset();
         } else if (line == "keep") {
             packet = throttle_->heartbeat(now);
+        } else if (line.size() == 6 && line.substr(0, 3) == "fn " &&
+                   line[3] >= '0' && line[3] <= '7' && line[4] == ' ' &&
+                   (line[5] == '0' || line[5] == '1')) {
+            packet = throttle_->function(line[3] - '0' + 8 * (line[5] - '0'), now);
         } else if (line.substr(0, 6) == "drive ") {
             auto digits = line.substr(6);
             const bool negative = digits.substr(0, 1) == "-";

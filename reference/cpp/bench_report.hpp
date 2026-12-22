@@ -59,11 +59,13 @@ public:
         if (sequence_ == t->sequence && boot_ == cab.boot()) return;
         sequence_ = t->sequence;
         boot_ = cab.boot();
-        std::printf("RR TEL boot=%llu seq=%llu session=%llu demand=%d motion=%u trip=%d\n",
+        std::printf("RR TEL boot=%llu seq=%llu session=%llu demand=%d motion=%u trip=%d",
                     static_cast<unsigned long long>(boot_),
                     static_cast<unsigned long long>(sequence_),
                     static_cast<unsigned long long>(t->session), t->demand,
                     static_cast<unsigned>(t->motion), t->tripped);
+        if (t->functions) std::printf(" functions=%u", static_cast<unsigned>(*t->functions));
+        std::puts("");
     }
 private:
     Tick boot_{}, sequence_{};

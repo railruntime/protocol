@@ -19,6 +19,12 @@ The launcher builds a temporary host process using the actual C++ cab, decoder, 
 5. Select **Trip fault**, then **Clear fault**. Issue a new offer and claim. Clearing the trip cannot restore motion.
 6. **Save trace** exports JSON with the latest snapshot, up to 100 recent events and 30 seconds of demand samples, including their ages and decoder boots. This is a rolling view. The log records requests separately from observations.
 
+## Locomotive functions
+
+The owner can switch the headlight, bell, cab light, smoke, engine sound and two accessory slots, or press Whistle for a one-second pulse. These are simulated outputs only. The fixed [slot mapping](../../WIRE.md#set-function) is independent of the layout simulator profiles. The desktop and web controls display the same verified decoder sample. On host command delivery the simulator also samples immediately. Serial builds use periodic reports. A brief pulse may be missed between observations.
+
+An expired or older-format reading shows unknown rather than off. If a reply goes missing, the display can show an active output while command authority is uncertain. Stop locally if necessary. Applying zero drive alone keeps functions on. A successful stop, handoff, watchdog expiry, trip or restart clears the mask.
+
 ## Reproduce a communication failure
 
 Start each run with a fresh offer, claim and 30% demand. Change the radio mode after the throttle confirms the drive. The selected mode persists until changed. Dropped packets are discarded permanently. Save a trace to capture mode changes and endpoint observations.
@@ -99,4 +105,4 @@ Both interfaces can request a wireless emergency stop. An unconfirmed request ca
 
 ### Host command contract
 
-With opt-in enabled, signed observations include the control revision, owner type, opaque actor, offer target, cab display state and acknowledged demand. The server sends a bounded JSON body to loopback `POST /control` with `instance`, `revision`, `actor`, `command` and `expires` (Unix milliseconds). The actor is a 64-character lowercase hex identifier. Commands are `claim`, `keep`, `drive N` in signed thousandths, `handoff` and `stop`. The proof header uses HMAC-SHA-256 over the ASCII prefix `control-v1:` followed by the exact body, encoded as lowercase hex with the same private bench key. The receiver rejects expired or repeated proofs, deadlines over 1500 ms ahead and mismatched instances. The local simulator enforces a matching control revision except for Stop. HTTP success confirms forwarding only. Actual command outcomes arrive through the signed observation channel.
+With opt-in enabled, signed observations include the control revision, owner type, opaque actor, offer target, cab display state and acknowledged demand. The server sends a bounded JSON body to loopback `POST /control` with `instance`, `revision`, `actor`, `command` and `expires` (Unix milliseconds). The actor is a 64-character lowercase hex identifier. Commands are `claim`, `keep`, `drive N` in signed thousandths, `handoff` `fn S V` with slot 0–7 and value 0 or 1, and `stop`. The proof header uses HMAC-SHA-256 over the ASCII prefix `control-v1:` followed by the exact body, encoded as lowercase hex with the same private bench key. The receiver rejects expired or repeated proofs, deadlines over 1500 ms ahead and mismatched instances. The local simulator enforces a matching control revision except for Stop. HTTP success confirms forwarding only. Actual command outcomes arrive through the signed observation channel.

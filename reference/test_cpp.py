@@ -12,7 +12,7 @@ from wire import RESULTS, Telemetry, decode, encode
 
 ROOT = Path(__file__).resolve().parent
 EXAMPLES = ("offer", "claim", "granted", "reverse", "drive_ack", "duplicate",
-            "heartbeat", "stop", "telemetry", "trip")
+            "heartbeat", "stop", "telemetry", "trip", "lamp", "lamp_ack", "functions")
 
 
 def corpus(vectors):

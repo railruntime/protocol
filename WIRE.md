@@ -23,6 +23,8 @@ IDs are distinct, case-sensitive, 1–12 ASCII letters, digits, underscores or h
 | 5 Offer | Decoder to throttle | 44 |
 | 6 Reply | Decoder to throttle | 90 |
 | 7 Telemetry | Decoder to throttle | 56 |
+| 8 Set function | Throttle to decoder | 62 |
+| 9 Telemetry with functions | Decoder to throttle | 57 |
 
 ## Requests and offers
 
@@ -31,11 +33,17 @@ An Offer carries one nonzero eight-byte ticket at offset 36. The decoder issues 
 | Request offset | Width | Meaning |
 |---|---|---|
 | 36 | 8 | Nonzero throttle request ID |
-| 44 | 8 | Session, nonzero for Drive and Heartbeat only |
+| 44 | 8 | Session, nonzero for Drive, Heartbeat and Set function only |
 | 52 | 8 | Ticket, nonzero except for Stop |
-| 60 | 2 | Demand from −1000 through +1000, zero except for Drive |
+| 60 | 2 | Drive demand from −1000 through +1000, Set function code 0–15, otherwise zero |
 
 Use a new request ID for each new operation, including repeated Stop actions. Retransmissions preserve the entire request. Never reuse IDs for the same throttle and decoder boot, including after throttle reset. This ID correlates responses. Only the decoder's tickets bound command freshness. In this draft, the session ID equals the successful Claim ticket. Each issued ticket increases within the decoder boot. Inhibit before exhaustion, never wrap.
+
+### Set function
+
+Kind 8 uses the request value at offset 60 as an absolute output command. Bits 0–2 select slot 0 through 7. Bit 3 is the requested state (1 on, 0 off). All other bits must be zero. For example, code 8 turns the headlight on and code 0 turns it off. The command consumes a session ticket just like a heartbeat. The reply echoes the function code in its request body and reports unchanged motor demand at offset 88.
+
+The bench mapping in slot order is headlight, bell, whistle, cab light, smoke, engine sound, accessory 1 and accessory 2. Setting the whistle on starts a one-second pulse using the decoder's millisecond clock. A new authorized on command starts a new pulse. Replaying a consumed ticket cannot extend it. Other outputs latch until cleared. Inhibition clears all eight outputs.
 
 ## Reply
 
@@ -43,7 +51,7 @@ Reverse the sender and recipient of a correctly addressed request. Use the decod
 
 | Offset | Width | Field |
 |---|---|---|
-| 36 | 1 | Request kind 1–4 |
+| 36 | 1 | Request kind 1–4 or 8 |
 | 37 | 1 | Result code |
 | 38 | 8 | Original requested boot |
 | 46 | 26 | Exact request bytes 36–61 |
@@ -62,6 +70,9 @@ Result codes are 0 accepted, 1 identity, 2 target, 3 format, 4 version, 5 boot, 
 | 52 | 2 | Logical demand in the same units as Drive |
 | 54 | 1 | Observed motion, 0 unknown, 1 stationary, 2 moving |
 | 55 | 1 | Local trip, 0 absent, 1 active |
+| 56 | 1 | Kind 9 only. Active function mask, bit N for slot N. Must be zero without a session. |
+
+Kind 7 omits the mask and leaves functions unknown. Both sample kinds share one sequence space. Peers without support for kind 9 cannot observe these new samples. Use matching builds.
 
 A trip requires session and demand zero. A locomotive may still be moving with zero demand. Report unknown without independent feedback. Bind observations to the authenticated source, intended recipient and confirmed boot. Discard duplicate or older sequences even after display expiry. Clear the view on boot change and explicitly rebind. On a local receipt timeout show unknown. A delayed new sample may itself be old. Never use display freshness for movement permission or to renew a control session.
 
@@ -77,6 +88,8 @@ A trip requires session and demand zero. A locomotive may still be moving with z
 | heartbeat, stop | Request 3 with ticket 3, then request 4 with no session or ticket |
 | telemetry | Sample 1, session 1, demand −250, unknown motion, no trip |
 | trip | Sample 2, no session or demand, still moving, local trip active |
+| lamp, lamp_ack | Alternate continuation after heartbeat, request 5 on ticket 4 turns on slot 0. Demand stays −250. |
+| functions | Sample 3 with headlight on and all other slots off |
 
 ## Boundary and open decisions
 

@@ -26,6 +26,8 @@ A signed loopback observation endpoint lets a local server monitor the simulated
 
 The [host handoff model](reference/bench/README.md#browser-control-and-handoff) shares one paired cab between a simulated handheld and a browser. Review independent controller identities before extending beyond simulation.
 
+Set function requests and extended telemetry synchronize eight simulated outputs. Review capability negotiation and per-device mapping before hardware integration.
+
 ## Next
 
 - Compare wired reset reasons and counters with observed resets, dropped traffic and storage failures on isolated boards.

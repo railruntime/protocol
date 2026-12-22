@@ -16,9 +16,11 @@ The [optional observation endpoint](reference/bench/README.md#optional-server-ob
 
 [Browser control and handoff](reference/bench/README.md#browser-control-and-handoff) are opt-in and limited to the host simulator.
 
+[Locomotive functions](reference/bench/README.md#locomotive-functions) use decoder-reported state on both operator interfaces.
+
 ## Status
 
-[Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [ten interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. The [C++ control model](reference/cpp/README.md#standalone-control) runs both endpoints without a hub or server. Run the host tests from this directory with Python 3.10+ and a C++17 compiler with OpenSSL development files (libssl-dev on Ubuntu).
+[Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [thirteen interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. The [C++ control model](reference/cpp/README.md#standalone-control) runs both endpoints without a hub or server. Run the host tests from this directory with Python 3.10+ and a C++17 compiler with OpenSSL development files (libssl-dev on Ubuntu).
 
 ```sh
 python3 -B -m unittest discover -s reference -v

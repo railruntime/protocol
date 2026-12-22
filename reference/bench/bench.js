@@ -90,6 +90,20 @@ function diagnostics(s) {
     }));
   }
 }
+const outputs = ["Headlight", "Bell", "Whistle", "Cab light", "Smoke",
+  "Engine sound", "Accessory 1", "Accessory 2"];
+const functionButtons = outputs.map((label, slot) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.onclick = () => {
+    const mask = current.sample?.functions;
+    if (mask == null) return;
+    const on = slot === 2 || !(mask & (1 << slot));
+    send("cab", "fn " + slot + " " + Number(on));
+  };
+  $("functions").append(button);
+  return button;
+});
 function render(s) {
   diagnostics(s);
   const { decoder: d, cab: c, sample: t } = s;
@@ -167,6 +181,15 @@ function render(s) {
     $("handoff").disabled = !active || c.demand !== 0;
     if (web || gate.offered === "web") $("hint").textContent = $("ownership").textContent;
   }
+  const mask = t?.functions;
+  functionButtons.forEach((button, slot) => {
+    const on = !!(mask & (1 << slot));
+    button.disabled = !active || mask == null;
+    button.setAttribute("aria-pressed", mask == null ? "mixed" : String(on));
+    button.textContent = outputs[slot] + " · " + (mask == null ? "—" : on ? "On" : "Off");
+  });
+  $("functionNote").textContent = mask == null ? "Function state unknown" :
+    "Reported by decoder · Whistle pulses for 1 s";
   $("apply").disabled = $("keep").disabled = !active;
   $("localStop").disabled = $("trip").disabled = !d;
   $("stop").disabled = !c;

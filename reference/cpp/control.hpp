@@ -43,6 +43,7 @@ public:
     bool tripped() const noexcept { return tripped_; }
     bool exhausted() const noexcept { return exhausted_; }
     Tick session() const noexcept { return session_; }
+    std::uint8_t functions() const { return functions_; }
     Tick deadline() const noexcept { return deadline_; }
     std::int16_t demand() const noexcept { return demand_; }
 
@@ -53,6 +54,8 @@ private:
     Tick boot_, window_, now_{}, serial_{}, session_{}, ticket_{}, expires_{}, deadline_{};
     std::int16_t demand_{};
     int direction_{};
+    std::uint8_t functions_{};
+    Tick whistle_start_{};
     bool tripped_{}, exhausted_{};
 };
 
@@ -71,6 +74,7 @@ public:
     [[nodiscard]] Outbound claim(const wire::Message& offer, std::string_view authenticated,
                                  Tick now) noexcept;
     [[nodiscard]] Outbound drive(int demand, Tick now) noexcept;
+    [[nodiscard]] Outbound function(int code, Tick now) noexcept;
     [[nodiscard]] Outbound heartbeat(Tick now) noexcept;
     [[nodiscard]] Outbound stop(Tick now) noexcept;
     [[nodiscard]] bool acknowledge(const wire::Message&, std::string_view authenticated,

@@ -17,6 +17,48 @@ static void stopped(const Link& l) {
     assert(l.decoder.inhibited() && l.decoder.motor() == 0);
 }
 
+static unsigned outputs(Link& l, Tick now) {
+    l.notify(l.decoder.sample(now), now);
+    const auto* sample = l.cab.telemetry(now);
+    assert(sample && sample->functions);
+    return *sample->functions;
+}
+
+static void function_controls() {
+    Link l;
+    start(l);
+    for (auto bad : {"fn 8 1", "fn 0 2", "fn 1", "fn 0 1x"})
+        assert(!l.cab.input(bad, 21));
+    for (int i = 0; i < 8; ++i) {
+        l.send("fn " + std::to_string(i) + " 1", 30);
+        assert(outputs(l, 30) == (2u << i) - 1);
+        assert(l.decoder.motor() == 300 && l.cab.acknowledged() == 300);
+    }
+    l.send("fn 1 0", 31);
+    l.send("fn 1 0", 32);
+    assert(outputs(l, 32) == 253);
+    const auto pulse = l.bench.packet(l.cab.input("fn 2 1", 100), true);
+    l.deliver(pulse, 100);
+    l.deliver(pulse, 1099);
+    assert(outputs(l, 1099) == 253);
+    assert(outputs(l, 1100) == 249);
+    l.loss = Loss::commands;
+    l.send("fn 1 1", 1101);
+    assert(outputs(l, 1102) == 249 && l.cab.display() == Display::uncertain);
+    assert(outputs(l, window + 32) == 0);
+    stopped(l);
+
+    for (auto action : {"stop", "trip"}) {
+        Link r;
+        start(r);
+        r.loss = Loss::replies;
+        r.send("fn 7 1", 21);
+        assert(outputs(r, 22) == 128 && r.cab.display() == Display::uncertain);
+        r.local(action, 23);
+        assert(outputs(r, 23) == 0);
+    }
+}
+
 static void handoff() {
     railruntime::simulation::Ownership gate;
     Link radio;
@@ -28,12 +70,17 @@ static void handoff() {
     gate.command(radio, "tab2", "drive 600", 3);
     gate.command(radio, "handheld", "drive 600", 4);
     assert(!radio.decoder.motor());
+    gate.command(radio, "handheld", "fn 0 1", 4);
+    assert(outputs(radio, 4) == 0);
+    gate.command(radio, "tab1", "fn 0 1", 5);
+    assert(outputs(radio, 5) == 1);
     gate.command(radio, "tab1", "drive 300", 5);
     gate.command(radio, "tab1", "handoff", 6);
     assert(gate.owner == "tab1" && radio.decoder.motor() == 300);
     gate.command(radio, "tab1", "drive 0", 7);
     gate.command(radio, "tab1", "handoff", 8);
     stopped(radio);
+    assert(outputs(radio, 8) == 0);
     assert(gate.offered == "handheld" && gate.owner == "none");
     gate.command(radio, "tab1", "claim", 9);
     stopped(radio);
@@ -64,6 +111,7 @@ static void handoff() {
 }
 
 int main() {
+    function_controls();
     handoff();
     constexpr Tick deadline = 10 + window; // Drive consumes the ticket issued at claim.
     for (auto mode : {Loss::all, Loss::commands}) {

@@ -15,6 +15,7 @@ This optional bench profile connects one paired throttle and decoder over encryp
 | Decoder | `offer` | Authorize the paired throttle once. Output remains inhibited. |
 | Throttle | `claim` | Accept the displayed offer. An accepted grant starts at zero. |
 | Throttle | `drive 250` | Request forward demand at 250 thousandths. Check the decoder reports 250. |
+| Throttle | `fn 0 1`, then `fn 0 0` | Turn the simulated headlight on and off. Use `fn 2 1` for a whistle pulse. |
 | Throttle | `keep` | Renew supervision manually with no change to demand. |
 | Throttle | `drive 0`, then `drive -250` | Wait for the zero acknowledgement before requesting reverse. |
 | Either | `stop` | Decoder stops locally. Throttle cancels pending work and requests Stop over the radio. |
@@ -30,11 +31,11 @@ The wireless console emits `RR BOOT <decoder|cab> <reset-reason>` at startup usi
 
 ## Authenticated telemetry
 
-The decoder attempts a [kind 7 sample](WIRE.md#telemetry) every 500 ms during idle iterations. Console commands and incoming packets take priority. Every sample uses the same authenticated envelope as control messages and carries the current decoder boot, strictly increasing sequence, session, demand, simulated motion and trip state. Sequence exhaustion stops reporting rather than wrapping.
+The decoder attempts a [kind 9 sample](WIRE.md#telemetry) every 500 ms during idle iterations. Console commands and incoming packets take priority. Every sample uses the same authenticated envelope as control messages and carries the current decoder boot, strictly increasing sequence, session, demand, simulated motion, trip state and the eight-bit function mask. Sequence exhaustion stops reporting rather than wrapping.
 
 An authenticated Offer binds the cab to a decoder boot. Until then telemetry is unknown. Reject samples for a different boot or with a duplicate or decreasing sequence. A higher authenticated boot invalidates the previous view and pending control, requiring a new offer. A sample never grants or renews control, confirms a command or clears a local fault.
 
-The cab emits one `RR TEL` line per accepted sample. It reports `RR TEL unknown` after 2000 ms without a fresh sample and retains the sequence high-water mark. The bench independently expires old readings. Receipt age is not a measurement of radio latency. Motion is derived from simulated demand, never a physical sensor.
+The cab emits one `RR TEL` line per accepted sample. Kind 9 appends `functions=N` as a decimal mask. Use matching revisions of both firmware images. It reports `RR TEL unknown` after 2000 ms without a fresh sample and retains the sequence high-water mark. The bench independently expires old readings. Receipt age is not a measurement of radio latency. Motion is derived from simulated demand, never a physical sensor.
 
 ## Recovery checks
 

@@ -79,7 +79,7 @@ python3 -B -m unittest discover -s reference -v
 SANITIZE=1 python3 -B -m unittest discover -s reference -p test_cpp.py
 ```
 
-The second command requires AddressSanitizer and UndefinedBehaviorSanitizer support. The host driver independently constructs all ten published examples. The Python runner compares both decoders and re-encodes accepted frames, including single-bit changes, truncation, trailing data and boundary values. Some bit changes yield another valid message. Agreement does not establish authenticity or hardware compatibility.
+The second command requires AddressSanitizer and UndefinedBehaviorSanitizer support. The host driver independently constructs all thirteen published examples. The Python runner compares both decoders and re-encodes accepted frames, including single-bit changes, truncation, trailing data and boundary values. Some bit changes yield another valid message. Agreement does not establish authenticity or hardware compatibility.
 
 This guide is [CC BY-SA 4.0](../../LICENSES/CC-BY-SA-4.0.txt). The code example is GPL-3.0-only.
 

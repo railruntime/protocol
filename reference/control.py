@@ -48,6 +48,7 @@ class Decoder:
         self.owner = self.invited = None
         self.ticket = self.deadline = self.session = self.demand = 0
         self.direction = 0
+        self.functions = self.whistle_start = 0
 
     def trip(self):
         self.tripped = True
@@ -58,6 +59,8 @@ class Decoder:
         if type(tick) is not int or tick < self.now:
             raise ValueError("decoder time cannot go backwards")
         self.now = tick
+        if tick - self.whistle_start >= 1000:
+            self.functions &= ~4
         if self.ticket and tick >= self.deadline:
             self.inhibit()
 
@@ -96,9 +99,11 @@ class Decoder:
         if r.kind == "stop":
             self.inhibit()
             return "accepted"
-        if r.kind not in ("claim", "drive", "heartbeat"):
+        if r.kind not in ("claim", "drive", "heartbeat", "function"):
             return "kind"
-        if r.kind != "drive" and r.demand != 0:
+        if r.kind == "function" and not 0 <= r.demand <= 15:
+            return "demand"
+        if r.kind not in ("drive", "function") and r.demand != 0:
             return "demand"
         if not self.ticket or r.ticket != self.ticket:
             return "ticket"
@@ -110,7 +115,15 @@ class Decoder:
         else:
             if peer != self.owner or r.session != self.session:
                 return "session"
-            if r.kind == "drive":
+            if r.kind == "function":
+                mask = 1 << (r.demand & 7)
+                if r.demand & 8:
+                    self.functions |= mask
+                    if mask == 4:
+                        self.whistle_start = self.now
+                else:
+                    self.functions &= ~mask
+            elif r.kind == "drive":
                 if not -1000 <= r.demand <= 1000:
                     return "demand"
                 if r.demand:

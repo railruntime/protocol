@@ -7,14 +7,15 @@ namespace railruntime::wire {
 namespace {
 using Byte = std::uint8_t;
 using Count = std::uint64_t;
-constexpr Byte offer = 5, reply = 6, telemetry = 7;
+constexpr Byte offer = 5, reply = 6, telemetry = 7, outputs = 9;
 
 constexpr std::size_t length(Byte kind) {
     switch (kind) {
-        case 1: case 2: case 3: case 4: return 62;
+        case 1: case 2: case 3: case 4: case 8: return 62;
         case offer: return 44;
         case reply: return 90;
         case telemetry: return 56;
+        case outputs: return 57;
         default: return 0;
     }
 }
@@ -39,6 +40,7 @@ bool valid(const Command& c) {
     switch (c.operation) {
         case Operation::claim: return !c.session && c.ticket && !c.demand;
         case Operation::drive: return c.session && c.ticket && valid_demand(c.demand);
+        case Operation::function: return c.session && c.ticket && c.demand >= 0 && c.demand < 16;
         case Operation::heartbeat: return c.session && c.ticket && !c.demand;
         case Operation::stop: return !c.session && !c.ticket && !c.demand;
         default: return false;
@@ -53,7 +55,7 @@ bool valid(const Reply& r, Count boot) {
     if (boot != r.request_boot) return false;
     if (c.operation == Operation::stop) return !r.session && !r.ticket;
     return r.session == (c.session ? c.session : c.ticket) && r.ticket > c.ticket &&
-           (c.operation == Operation::heartbeat || r.demand == c.demand);
+           (c.operation == Operation::heartbeat || c.operation == Operation::function || r.demand == c.demand);
 }
 
 // The same semantic checks run before encoding and after parsing.
@@ -67,7 +69,8 @@ Byte checked_kind(const Message& m) {
     auto t = std::get_if<Telemetry>(&m.body);
     if (!t || !t->sequence || t->motion > Motion::moving || !valid_demand(t->demand) ||
         (t->tripped && t->session) || (!t->session && t->demand)) return 0;
-    return telemetry;
+    if (!t->session && t->functions.value_or(0)) return 0;
+    return t->functions ? outputs : telemetry;
 }
 
 void put(Byte* p, Count value) {
@@ -138,6 +141,7 @@ std::size_t encode(const Message& m, Byte* p, std::size_t capacity) noexcept {
         put_demand(p + 52, t.demand);
         p[54] = static_cast<Byte>(t.motion);
         p[55] = t.tripped;
+        if (t.functions) p[56] = *t.functions;
     }
     return size;
 }
@@ -157,10 +161,12 @@ bool decode(const Byte* p, std::size_t size, Message& out) noexcept {
             m.body = Reply{get_command(p + 46, p[36]), get(p + 38), static_cast<Result>(p[37]),
                            get(p + 72), get(p + 80), get_demand(p + 88)};
             break;
+        case outputs:
         case telemetry:
             if (p[55] > 1) return false;
             m.body = Telemetry{get(p + 36), get(p + 44), get_demand(p + 52),
-                               static_cast<Motion>(p[54]), p[55] != 0};
+                               static_cast<Motion>(p[54]), p[55] != 0,
+                               p[3] == outputs ? std::optional<Byte>{p[56]} : std::nullopt};
             break;
         default:
             m.body = get_command(p + 36, p[3]);
