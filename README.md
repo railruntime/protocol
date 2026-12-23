@@ -2,6 +2,8 @@
 
 Define transport-independent device contracts. ESP-NOW is a first candidate without assumed mesh routing. Keep logical device IDs independent of radio addresses.
 
+See [firmware identification](FIRMWARE.md) for the pairing and wireless diagnostic version report.
+
 ## Rehearse device setup
 
 Run `python3 -B reference/pair.py rehearse` to practice pairing, checking identities and recovering from a partial revocation without boards. The [wired setup guide](PAIRING.md#operator-workflow) covers saving a local identity file and checking both consoles after reboot.

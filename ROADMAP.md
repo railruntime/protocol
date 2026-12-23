@@ -2,6 +2,8 @@
 
 ## Now
 
+Both diagnostic images report their [firmware revisions](FIRMWARE.md). Verify the console output and update workflow on isolated boards.
+
 Review the [standalone control draft](CONTROL.md) against the [acceptance scenarios](STANDALONE.md). The host model exercises authorization, direction changes, loss, reboot and stop handling without a server or hub.
 
 The [wire draft](WIRE.md) has Python and [C++17](reference/cpp/README.md) codecs for commands, offers, replies and telemetry. Keep published vectors synchronized with both implementations.

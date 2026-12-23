@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "firmware.hpp"
 #include "wireless.hpp"
 #include "bench_report.hpp"
 #include <type_traits>
@@ -36,6 +37,11 @@ void serve(Device& device, const Record& r, Mac& mac) {
             const auto c = text[i];
             if (c == '\r' || c == '\n') {
                 if (used && used <= sizeof line) {
+                    if (std::string_view(line, used) == "RR VERSION") {
+                        firmware(r.local.role, "wireless");
+                        used = 0;
+                        continue;
+                    }
                     busy = true;
                     send(r, mac, stats, device.input({line, used}, now));
                     report(device);
@@ -77,6 +83,7 @@ void serve(Device& device, const Record& r, Mac& mac) {
 }  // namespace
 
 void run(pairing::Role role) {
+    firmware(role, "wireless");
     const char* endpoint = role == pairing::Role::decoder ? "decoder" : "cab";
     std::printf("RR BOOT %s %d\n", endpoint, static_cast<int>(esp_reset_reason()));
     pairing::transport::Store store;
