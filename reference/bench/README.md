@@ -41,7 +41,7 @@ Opening a menu leaves demand unchanged. Navigation never renews supervision. Zer
 
 ### Use a roster snapshot
 
-In RailRuntime Server open **Devices → Handheld**, select two to four in-service locomotives in slot order and download **handheld.json**. Run this from the protocol checkout with the file path on your computer.
+In RailRuntime Server open **Devices → Handheld**, select one to four in-service locomotives in slot order and download **handheld.json**. Run this from the protocol checkout with the file path on your computer.
 
 ```sh
 python3 -B reference/bench/app.py --roster /path/to/handheld.json
@@ -50,6 +50,16 @@ python3 -B reference/bench/app.py --roster /path/to/handheld.json
 The file replaces the numeric `--fleet` option. The simulator assigns one synthetic pairing to each entry. The cab shows the reporting mark, road number and classification. Each decoder starts with its own function labels, enabled slots, pulse timing, output routing and effects. Restarting the simulator keeps these settings. The speed model uses the same saved performance settings as the layout throttle.
 
 The versioned `railruntime.handheld.v1` JSON document contains a `locomotives` array with unique equipment IDs. No pairing secrets, motion authority or active functions are transferred. By default there is no ongoing server connection. Download again after changes or enable refresh below.
+
+### Commission a simulated locomotive
+
+1. Open **Commissioning** in the standalone host bench. Select a locomotive and choose **Run checks**. A separate process uses a copy of its settings with synthetic paired endpoints and an accelerated clock. You can also use the default simulator without a roster. USB and web-control sessions exclude this tool.
+2. Expand **Pairing** to review the authenticated claim and telemetry exchange. The fixture starts paired. Use the [pairing rehearsal](../../PAIRING.md#operator-workflow) to exercise provisioning separately.
+3. **Functions** checks enabled slots against initial channel brightness, function telemetry and release or pulse expiry. Disabled commands must be rejected. Inspect ongoing flash and alternate patterns manually.
+4. **Direction** checks forward, braking to zero and reverse. **Speed calibration** compares settled simulated speed with the configured model at 1% and quarter steps up to the cap in each direction. Consist trim and orientation are excluded. To change the curve, use **Devices → Speed matching** and reload the settings.
+5. **Safety** exercises cab stop, local stop, trip recovery and watchdog expiry after a dropped stop. Failed sections open automatically. Save the JSON report before changing selection or refreshing the roster. It contains the locomotive settings, UTC timestamp and observations. No result changes service status.
+
+These checks cover the host model only. Verify motor direction, speed, output wiring and stopping on isolated hardware before operating on track.
 
 ### Drive a saved consist
 

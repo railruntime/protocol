@@ -561,3 +561,21 @@ footer span:last-child {
   .unit select { grid-area: 3 / 1 / 4 / 3; max-width: none; }
   .unit small { grid-column: 1 / -1; }
 }
+
+#commission {
+  background: white;
+  margin: 14px 0;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#commission summary { cursor: pointer; font-weight: 650; }
+#commission p { color: var(--muted); max-width: 85ch; }
+.checkActions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#checkLoco { padding: 9px; font: inherit; max-width: 100%; }
+#checkRun { background: var(--orange); }
+#checkSave { margin-left: auto; }
+#checkResults details { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+#checkResults div { margin: 6px 0 0 16px; font: 14px/1.5 var(--mono); }
+.checkPass { color: #13604c; }
+.checkFail { color: #982916; }

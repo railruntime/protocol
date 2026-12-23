@@ -34,7 +34,15 @@ struct Settings {
     }
 };
 
+#include "commission.hpp"
+
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string_view(argv[1]) == "--commission") {
+        Settings settings;
+        std::istringstream input(argv[3]);
+        if (!settings.read(input) || argv[2][0] < '0' || argv[2][0] > '3' || argv[2][1]) return 2;
+        return commission(settings, argv[2][0] - '0');
+    }
     using railruntime::simulation::Link;
     railruntime::simulation::Fleet fleet;
     if (argc >= 2 && argv[1][0] >= '1' && argv[1][0] <= '4' && !argv[1][1])
@@ -53,13 +61,14 @@ int main(int argc, char** argv) {
     railruntime::simulation::Ownership control;
     railruntime::simulation::Consist train{fleet, control};
     const bool grouped = fleet.count > 1 && installed[0] && installed[0]->mount.grouped;
+    const bool fleetMode = fleet.count > 1 || installed[0].has_value();
     const auto start = std::chrono::steady_clock::now();
     Tick next = 0;
     std::string line;
     while (std::getline(std::cin, line)) {
         const auto now = static_cast<Tick>(std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - start).count());
-        if (fleet.count > 1 && line != "tick") {
+        if (fleetMode && line != "tick") {
             std::istringstream input(line);
             Tick generation{};
             if (!(input >> generation) || generation != fleet.generation ||
@@ -114,7 +123,7 @@ int main(int argc, char** argv) {
             if (!index) std::printf("RR LINK %s\n", mode.c_str());
         }
         bool refreshed = false;
-        if (fleet.count > 1 && line.rfind("refresh ", 0) == 0) {
+        if (fleetMode && line.rfind("refresh ", 0) == 0) {
             // Validate a complete replacement on isolated decoders. Never touch an active
             // session, an outstanding offer, or a decoder with an unresolved fault.
             std::istringstream input(line.substr(8));
@@ -206,11 +215,11 @@ int main(int argc, char** argv) {
             next = now + sample_interval;
         }
         if (grouped) train.supervise(now);
-        if (fleet.count > 1)
+        if (fleetMode)
             std::printf("RR FLEET %llu %u %d %d%s\n", static_cast<unsigned long long>(fleet.generation),
                         fleet.selected, fleet.local_stop_required, static_cast<int>(radio.loss), refreshed ? " updated" : "");
         reporter.update(radio.cab, now, &radio.decoder);
-        if (fleet.count > 1 && installed[fleet.selected])
+        if (fleetMode && installed[fleet.selected])
             std::printf("RR SIM inhibited=%d trip=%d demand=%d speed=%d\n",
                         radio.decoder.inhibited(), radio.decoder.tripped(), radio.decoder.demand(), radio.decoder.motor());
         else

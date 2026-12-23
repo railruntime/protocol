@@ -336,6 +336,12 @@ class Desktop(unittest.TestCase):
         with ExitStack() as stack:
             b.start(stack, None, None)
             first = wait(lambda s: True)["fleet"]["generation"]
+            report = b.commission(1, first)
+            self.assertEqual(report["locomotive"], roster[1])
+            self.assertEqual([c for c in report["checks"] if not c["passed"]], [])
+            self.assertEqual(b.snapshot()["fleet"]["slot"], 0)
+            with self.assertRaises(ValueError):
+                b.commission(1, first + 1)
             changed = json.loads(json.dumps(roster))
             changed[2]["profile"][0]["label"] = "Marker"
             send("decoder", "trip")
@@ -404,6 +410,34 @@ class Desktop(unittest.TestCase):
             self.assertTrue(home["decoder"]["inhibited"])
             claim()
 
+    def test_single_commission(self):
+        loco = dict(id="test", reportingMark="RR", roadNumber="10", classification="Switcher",
+                    performance=dict(maximum=25, acceleration=1, braking=1, momentum=True),
+                    calibration=dict(curve=[18, 50, 75, 100], minimum=6, forward=0, reverse=-10),
+                    profile=[dict(label="Light", enabled=True, pulse=i == 2,
+                                  behavior="reverse" if i == 0 else "steady") for i in range(8)])
+        data = dict(format="railruntime.handheld.v1", locomotives=[loco])
+        b = Bench(True, roster=parse_roster(json.dumps(data)))
+        with self.assertRaises(ValueError):
+            parse_roster(json.dumps(data | dict(format="railruntime.consist.v1", consist=dict(id="x", name="X"))))
+        with ExitStack() as stack:
+            b.start(stack, None, None)
+            deadline = time.monotonic() + 3
+            while not b.snapshot().get("commissioning") and time.monotonic() < deadline:
+                time.sleep(.02)
+            generation = b.snapshot()["fleet"]["generation"]
+            checks = b.commission(0, generation)["checks"]
+            self.assertEqual([c for c in checks if not c["passed"]], [])
+            speeds = [c["detail"] for c in checks if c["stage"] == "Speed calibration"]
+            self.assertEqual(len(speeds), 4)
+            self.assertIn("-16.2%", speeds[-1])
+            self.assertTrue(b.snapshot()["decoder"]["inhibited"])
+
+    def test_commission_gate(self):
+        for bench in (Bench(False), Bench(True, True)):
+            with self.assertRaises(ValueError):
+                bench.commission(0, None)
+
     def test_real_simulator(self):
         b = Bench(True)
 
@@ -418,6 +452,9 @@ class Desktop(unittest.TestCase):
         with ExitStack() as stack:
             b.start(stack, None, None)
             wait_for(lambda s: s["decoder"] and s["decoder"]["inhibited"])
+            checks = b.commission(0, None)["checks"]
+            self.assertEqual(len(checks), 24)
+            self.assertEqual([c for c in checks if not c["passed"]], [])
             b.write("decoder", "offer")
             wait_for(lambda s: s["cab"]["offer"])
             b.write("cab", "claim")

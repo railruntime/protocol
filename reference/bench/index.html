@@ -49,6 +49,17 @@
         </button>
       </div>
       <div id="error" role="alert" hidden></div>
+      <details id="commission" hidden>
+        <summary>Commissioning · Simulation only</summary>
+        <p>Test a single locomotive on an isolated, pre-paired simulator. The clock runs ahead for braking and radio loss. No live controls, consist adjustments or hardware are involved.</p>
+        <div class="checkActions">
+          <select id="checkLoco" aria-label="Locomotive to commission"></select>
+          <button id="checkRun">Run checks</button>
+          <strong id="checkStatus" role="status"></strong>
+          <button id="checkSave" hidden>Save JSON report</button>
+        </div>
+        <div id="checkResults"></div>
+      </details>
       <div class="columns">
         <section class="scope">
           <div class="title">

@@ -63,7 +63,7 @@ def parse_roster(raw):
         if not all(isinstance(group[k], str) and 0 < len(group[k].strip()) <= 80 for k in ("id", "name")):
             raise ValueError
     entries = data["locomotives"]
-    if not isinstance(entries, list) or not 2 <= len(entries) <= 4:
+    if not isinstance(entries, list) or not (2 if group else 1) <= len(entries) <= 4:
         raise ValueError
     seen = set()
     roster = []
@@ -213,7 +213,7 @@ class Bench:
         self.units = None
         if roster is not None:
             fleet = len(roster)
-        if fleet not in range(1, 5) or (fleet > 1 and (not simulated or web_control)):
+        if fleet not in range(1, 5) or ((fleet > 1 or roster) and (not simulated or web_control)):
             raise ValueError
         self.fleet = fleet
         self.selection = None
@@ -225,6 +225,8 @@ class Bench:
         self.pending_profile = None
         self.used = {}
         self.simulated = simulated
+        self.exe = None
+        self.check_lock = threading.Lock()
         self.lock = threading.Lock()
         self.writes = threading.Lock()
         self.events = deque(maxlen=100)
@@ -296,7 +298,7 @@ class Bench:
                     self.refresh_done.set()
                     return
                 fleet = re.fullmatch(r"RR FLEET (\d+) ([0-3]) ([01]) ([0-4])( updated)?", line)
-                if fleet and self.fleet > 1:
+                if fleet and (self.fleet > 1 or self.roster):
                     generation, slot, blocked, loss = map(int, fleet.groups()[:4])
                     if fleet[5] and self.pending_roster:
                         self.roster = self.pending_roster
@@ -439,6 +441,8 @@ class Bench:
                 result[key] = data if age < (2 if key == "sample" else 4) else None
                 if key == "sample":
                     result["age"] = int(age * 1000) if result[key] else None
+            if not signed and self.can_commission():
+                result["commissioning"] = True
             if self.selection and not signed:
                 result["fleet"] = self.selection.copy()
                 if self.units:
@@ -574,7 +578,7 @@ class Bench:
             port = self.ports["host" if self.simulated else target]
             prefix = target + " " if self.simulated else ""
             with self.lock:
-                if self.fleet > 1:
+                if self.fleet > 1 or self.roster:
                     if self.sync and self.sync.blocked and (command in ("offer", "claim") or
                             (command.startswith("menu ") and " select " in command and
                              self.control and self.control["offered"] == "handheld")):
@@ -620,6 +624,35 @@ class Bench:
                 f' {p["maximum"]} {p["acceleration"]} {p["braking"]} {int(p["momentum"])}'
                 f' {int("consist" in entry)} {int(entry.get("reversed", False))} {entry.get("trim", 0)}'
                 + " " + " ".join(map(str, calibration_values(entry))))
+
+    def can_commission(self):
+        return (self.simulated and not self.web_control and self.exe is not None and
+                (self.selection is not None or (self.fleet == 1 and not self.roster)) and
+                not self.pending_roster and not (self.sync and self.sync.blocked))
+
+    def commission(self, slot, generation):
+        with self.lock:
+            if (not self.can_commission() or type(slot) is not int or not 0 <= slot < self.fleet or
+                    generation != (self.selection or {}).get("generation")):
+                raise ValueError
+            entry = self.roster[slot] if self.roster else dict(
+                name=f"Loco {slot + 1}", performance=dict(maximum=100, acceleration=10, braking=20, momentum=False),
+                profile=[dict(label=f"F{i}", enabled=True, pulse=i == 2) for i in range(8)])
+        if not self.check_lock.acquire(blocking=False):
+            raise OSError
+        try:
+            run = subprocess.run([self.exe, "--commission", str(slot), self.roster_args(entry)],
+                                 capture_output=True, text=True, check=True, timeout=5)
+        finally:
+            self.check_lock.release()
+        checks = []
+        for line in run.stdout.splitlines():
+            stage, passed, detail = line.split("\t")
+            checks.append(dict(stage=stage, passed=passed == "1", detail=detail))
+        if not checks:
+            raise OSError
+        return dict(format="railruntime.simulated-commissioning.v1", locomotive=entry, slot=slot,
+                    simulated=True, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), checks=checks)
 
     def refresh(self, entries):
         profiles = " ".join(self.roster_args(e) for e in entries)
@@ -671,6 +704,7 @@ class Bench:
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-I", cpp,
                             ROOT / "simulator.cpp", cpp / "wire.cpp", cpp / "control.cpp",
                             "-lcrypto", "-o", exe], check=True)
+            self.exe = exe
             profiles = [self.roster_args(e) for e in self.roster or []]
             child = stack.enter_context(subprocess.Popen([exe, str(self.fleet), *profiles], stdin=subprocess.PIPE,
                                                         stdout=subprocess.PIPE, bufsize=0))
@@ -754,7 +788,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 return self.send_error(503)
             return self.respond(b"{}")
-        if (self.path != "/command" or self.headers.get("Host") != self.server.host or
+        if (self.path not in ("/command", "/commission") or self.headers.get("Host") != self.server.host or
                 self.headers.get("Origin") != "http://" + self.server.host or
                 self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
@@ -763,10 +797,13 @@ class Handler(BaseHTTPRequestHandler):
             if not 1 <= size <= 256:
                 raise ValueError
             data = json.loads(self.rfile.read(size))
+            if self.path == "/commission":
+                report = self.server.bench.commission(data["slot"], data.get("generation"))
+                return self.respond(json.dumps(report).encode())
             self.server.bench.write(data["target"], data["command"], data.get("profileId", ""), data.get("generation"))
         except (KeyError, ValueError, TypeError):
             return self.send_error(400)
-        except OSError:
+        except (OSError, subprocess.SubprocessError):
             return self.send_error(503)
         self.respond(b"{}")
 
@@ -787,7 +824,7 @@ def main():
     try:
         roster = load_roster(args.roster) if args.roster else None
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        parser.error("Cannot read handheld roster. Export two to four locomotives from Devices.")
+        parser.error("Cannot read handheld roster. Export one to four locomotives from Devices.")
     sync = None
     token = os.environ.pop("RAILRUNTIME_HANDHELD_KEY", "")
     if args.sync is not None:

@@ -362,6 +362,7 @@ $("knob").onlostpointercapture = $("knob").onpointercancel = cancelGesture;
 window.addEventListener("blur", cancelGesture);
 
 function render(s) {
+  commissioning(s);
   diagnostics(s);
   const { decoder: d, cab: c, sample: t } = s;
   const accepted = c?.state === "accepted";
@@ -577,3 +578,78 @@ $("export").onclick = () => {
 };
 poll();
 setInterval(poll, 250);
+
+// Results describe one immutable roster snapshot, independent of the live cab.
+let checkRevision, checkReport, checkRequest = 0;
+function resetChecks() {
+  ++checkRequest;
+  checkReport = null;
+  $("checkSave").hidden = true;
+  $("checkRun").disabled = false;
+  $("checkStatus").textContent = "";
+  $("checkResults").replaceChildren();
+}
+function commissioning(s) {
+  const revision = s.commissioning ? JSON.stringify([s.fleet?.generation, s.fleet?.names, s.fleet?.count]) : null;
+  if (revision === checkRevision) return;
+  checkRevision = revision;
+  resetChecks();
+  $("commission").hidden = !revision;
+  if (!revision) return;
+  const names = s.fleet?.names ?? Array.from({length: s.fleet?.count ?? 1}, (_, i) => "Loco " + (i + 1));
+  $("checkLoco").replaceChildren(...names.map((name, i) => new Option(name, i)));
+  $("checkLoco").selectedIndex = s.fleet?.slot ?? 0;
+}
+$("checkLoco").onchange = resetChecks;
+$("checkRun").onclick = async () => {
+  resetChecks();
+  const request = checkRequest;
+  $("checkRun").disabled = true;
+  $("checkStatus").textContent = "Running isolated checks…";
+  try {
+    const response = await fetch("/commission", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({slot: Number($("checkLoco").value), generation: current.fleet?.generation}),
+    });
+    if (!response.ok) throw new Error();
+    const report = await response.json();
+    if (request !== checkRequest) return;
+    checkReport = report;
+    const failed = report.checks.filter(c => !c.passed);
+    $("checkStatus").textContent = failed.length ? failed.length + " failed · Review before continuing" :
+      report.checks.length + " simulated checks passed";
+    const groups = new Map();
+    for (const check of report.checks) {
+      if (!groups.has(check.stage)) groups.set(check.stage, []);
+      groups.get(check.stage).push(check);
+    }
+    for (const [stage, rows] of groups) {
+      const panel = document.createElement("details");
+      const heading = document.createElement("summary");
+      const ok = rows.every(c => c.passed);
+      heading.textContent = stage + " · " + (ok ? "Passed" : "Failed");
+      panel.open = !ok;
+      panel.append(heading);
+      for (const row of rows) {
+        const line = document.createElement("div");
+        line.className = row.passed ? "checkPass" : "checkFail";
+        line.textContent = (row.passed ? "✓ " : "Failed · ") + row.detail;
+        panel.append(line);
+      }
+      $("checkResults").append(panel);
+    }
+    $("checkSave").hidden = false;
+  } catch {
+    if (request === checkRequest) $("checkStatus").textContent = "Checks unavailable. Verify the roster and retry.";
+  } finally {
+    if (request === checkRequest) $("checkRun").disabled = false;
+  }
+};
+$("checkSave").onclick = () => {
+  const file = new Blob([JSON.stringify(checkReport, null, 2)], {type: "application/json"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = "commissioning-slot-" + (checkReport.slot + 1) + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};

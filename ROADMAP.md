@@ -2,6 +2,8 @@
 
 ## Now
 
+Run [simulated commissioning](reference/bench/README.md#commission-a-simulated-locomotive) for individual roster entries. Physical direction, speed and stopping checks remain pending board tests.
+
 Both diagnostic images report their [firmware revisions](FIRMWARE.md). Verify the console output and update workflow on isolated boards.
 
 Review the [standalone control draft](CONTROL.md) against the [acceptance scenarios](STANDALONE.md). The host model exercises authorization, direction changes, loss, reboot and stop handling without a server or hub.

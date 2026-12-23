@@ -18,6 +18,7 @@ Use `python3 -B reference/bench/app.py --fleet 3` to [release and switch simulat
 Add [automatic roster refresh](reference/bench/README.md#automatic-roster-refresh) with `--sync` to cache confirmed changes for offline restarts.
 [Drive a saved consist](reference/bench/README.md#drive-a-saved-consist) and test independent radio failures on two to four simulated decoders.
 [Match simulated locomotive speeds](reference/bench/README.md#speed-matching) with individual curves and direction compensation.
+[Commission a simulated locomotive](reference/bench/README.md#commission-a-simulated-locomotive) and save a JSON report from the standalone bench.
 
 Use [device diagnostics](reference/bench/README.md#device-diagnostics) to review reset causes, watchdog stops, frame counters and storage failures.
 
