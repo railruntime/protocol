@@ -4,25 +4,46 @@
 
 This experiment binds one decoder and one throttle through a trusted computer and two local serial connections. It runs separately from discovery and locomotive control. It never issues movement authority. Physical operation and security have not been validated.
 
+## Rehearse without boards
+
+Run `python3 -B reference/pair.py rehearse` from the protocol checkout. This exercise uses only Python and in-memory consoles. Follow the prompts to pair two synthetic IDs, inspect simulated verification, revoke one side, diagnose the incomplete relationship and revoke the remaining side. It opens no serial ports. The exercise tests the operator workflow. It simulates radio reports and does not test firmware persistence or physical radio behavior.
+
 ## Operator workflow
 
 Build the optional `pairing` image in each firmware repository. Use isolated development boards without motor drivers or track power. Use the configured UART console at 115200 baud and close other serial viewers. In the ESP-IDF Python environment, run these commands from the protocol checkout, substituting the actual console ports.
 
+### Identify and bind
+
 ```sh
 python reference/pair.py status /dev/ttyUSB0
 python reference/pair.py status /dev/ttyUSB1
-python reference/pair.py bind /dev/ttyUSB0 /dev/ttyUSB1
+python reference/pair.py check /dev/ttyUSB0 /dev/ttyUSB1 --unpaired --save-ids pair.json
+python reference/pair.py bind /dev/ttyUSB0 /dev/ttyUSB1 --expect-ids pair.json
 ```
 
-1. Identify each device by checking the ports individually. Compare both identities and roles before typing the exact confirmation requested. The utility refuses mismatched roles, duplicate identities and existing bindings.
-2. Both devices save their own record and reboot. Run both status commands again. Confirm reciprocal peer IDs and `verified=True` on both sides. A saved binding alone does not prove the peer is online.
-3. Power-cycle each device. Confirm the identities persist, verification starts false and fresh radio exchanges restore it. Disconnect one and expect verification on the other to expire after five seconds. Opening a serial port can reset some boards.
-4. To remove the relationship, run both commands below. Each requires local confirmation. Check that each status shows the original identity and peer `-`.
+Compare the roles, IDs and station addresses with the intended boards before confirming. The utility reads both records again after confirmation. Each device saves its own binding and reboots. If either save is unconfirmed, inspect both records before proceeding.
+
+Keep the identity file locally. It contains only the logical ID and station address for each role. It contains no keys or verification state. Saving requires a new filename. The file helps detect changed devices even if the operating system swaps port assignments. It cannot establish trust in a device or restore a binding.
+
+### Check after restart
 
 ```sh
-python reference/pair.py revoke /dev/ttyUSB0
-python reference/pair.py revoke /dev/ttyUSB1
+python reference/pair.py check /dev/ttyUSB0 /dev/ttyUSB1 --expect-ids pair.json
 ```
+
+The check sends only identity queries. It requires reciprocal peer IDs and a live verification report from both consoles in the same polling round. It polls for up to ten seconds after startup, allowing time for diagnostic probes. A missing peer record, wrong role, changed identity, mismatched peer or missing verification produces a nonzero exit. Use individual status commands to inspect each side. Opening a serial port can reset some boards.
+
+Repeat after power-cycling each device. Observe startup on the console to confirm verification starts false. Disconnect one board and check that verification expires on the remaining board after five seconds. A successful two-port check alone cannot prove reset or expiry behavior.
+
+### Revoke and check identity retention
+
+```sh
+python reference/pair.py revoke /dev/ttyUSB0 --expect-ids pair.json
+python reference/pair.py revoke /dev/ttyUSB1 --expect-ids pair.json
+python reference/pair.py check /dev/ttyUSB0 /dev/ttyUSB1 --unpaired --expect-ids pair.json
+```
+
+Each revocation needs local confirmation. Inspect the reported peer as well as the local identity. The final check requires the original devices with empty peer records and no live verification.
 
 The two writes cannot be atomic across devices. If interrupted, inspect each side, revoke any saved binding and repeat the procedure with fresh keys. A storage error halts the diagnostic. Treat any previous key as present until removal is confirmed. Do not reuse a lost device's pairing material.
 

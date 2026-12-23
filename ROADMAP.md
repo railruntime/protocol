@@ -10,7 +10,7 @@ The C++ decoder and throttle now exercise S1–S9 through serialized packets. Th
 
 The [discovery diagnostic](DISCOVERY.md) is isolated from control. Host tests cover packet parsing, registration, conflicts and expiry.
 
-The [pairing diagnostic](PAIRING.md) exercises wired provisioning, persistent identity and authenticated liveness. It grants no control rights.
+The [pairing diagnostic](PAIRING.md) exercises wired provisioning, persistent identity and authenticated liveness. It grants no control rights. The [board-free rehearsal](PAIRING.md#rehearse-without-boards) covers first setup and interrupted revocation. The host utility checks both peer records and compares identities across restarts. Physical verification remains open.
 
 The [wireless simulation](WIRELESS.md) combines the control model and saved pairing. Host checks cover authenticated packet exchange and local inhibition.
 

@@ -2,6 +2,10 @@
 
 Define transport-independent device contracts. ESP-NOW is a first candidate without assumed mesh routing. Keep logical device IDs independent of radio addresses.
 
+## Rehearse device setup
+
+Run `python3 -B reference/pair.py rehearse` to practice pairing, checking identities and recovering from a partial revocation without boards. The [wired setup guide](PAIRING.md#operator-workflow) covers saving a local identity file and checking both consoles after reboot.
+
 ## Try the desktop bench
 
 Run `python3 -B reference/bench/app.py` to test a simulated locomotive from your browser. Use Python 3.10+, a C++17 compiler and OpenSSL development files. The [bench guide](reference/bench/README.md) covers selective command, reply and telemetry loss, trace export and connecting two serial consoles.
