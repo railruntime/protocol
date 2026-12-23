@@ -541,4 +541,4 @@ footer span:last-child {
 #menuDisplay .readout:first-child { margin-bottom: 4px; letter-spacing: 1px; }
 #menuDisplay .readout:last-child { margin-top: auto; border-top: 1px solid #386469; }
 #rosterInfo { margin-bottom: 12px; overflow-wrap: anywhere; }
-#rosterPerf { font-size: 12px; line-height: 1.5; }
+#rosterPerf, #rosterSync { font-size: 12px; line-height: 1.5; }

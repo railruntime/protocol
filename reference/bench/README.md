@@ -49,7 +49,25 @@ python3 -B reference/bench/app.py --roster /path/to/handheld.json
 
 The file replaces the numeric `--fleet` option. The simulator assigns one synthetic pairing to each entry. The cab shows the reporting mark, road number and classification. Each decoder starts with its own function labels, enabled slots, pulse timing, output routing and effects. Restarting the simulator keeps these settings. Layout maximum speed, acceleration, braking and momentum are displayed for reference only. The bench still sends direct demand.
 
-The versioned `railruntime.handheld.v1` JSON document contains a `locomotives` array with unique equipment IDs. No pairing secrets, motion authority or active functions are transferred. Use a fresh download and relaunch after roster changes, including service status changes. There is no ongoing server connection.
+The versioned `railruntime.handheld.v1` JSON document contains a `locomotives` array with unique equipment IDs. No pairing secrets, motion authority or active functions are transferred. By default there is no ongoing server connection. Download again after changes or enable refresh below.
+
+### Automatic roster refresh
+
+Start with a trusted export from **Devices → Handheld**. Keep it in a writable private directory. Set the same dedicated `RAILRUNTIME_HANDHELD_KEY` on both the server and launcher. Generate it once with `openssl rand -hex 32` and store it outside the repositories. Restart the server after changing the key.
+
+```sh
+python3 -B reference/bench/app.py --roster /path/to/handheld.json --sync http://127.0.0.1:8080
+```
+
+For another machine use a trusted HTTPS origin such as `https://rail.example.org` or an SSH tunnel to loopback. HTTP accepts only localhost, 127.0.0.1 and ::1. The launcher connects directly, verifies HTTPS certificates and never follows redirects. The origin comes from the command line. The file cannot select a destination.
+
+Every five seconds the launcher checks the exported IDs in dial order. A different order, missing slot or malformed profile cannot replace the current lineup. Return demand to zero and release control to apply changes. Outstanding offers, unresolved releases, uncertain commands and trips can defer the batch. All simulated decoders must be inhibited. The display updates after the simulator accepts the complete batch and advances the selection generation. Polls cannot claim or renew control.
+
+- A successful refresh atomically saves a private `handheld.json.<hash>.cache` beside the export. The hash ties the cache to the origin and starting roster. Use the same command when offline. The original export remains the fallback for a missing or invalid cache.
+- If the server reports a fleet conflict (HTTP 409), new offers and claims pause across the fleet until the server accepts it again. This pause is saved with the cache. Stop and release remain available. Check service status or export a revised lineup if a locomotive was removed.
+- Network and authentication failures leave the existing profiles available. Offline operation cannot detect recent service changes. Check the status under the locomotive name. A cache write error means the new state may be lost after restart.
+
+This option is for standalone host simulation. It reads roster settings only. A monitored web-control bench uses separate device credentials and a single decoder.
 
 ### Switch simulated locomotives
 

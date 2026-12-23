@@ -91,7 +91,35 @@ int main(int argc, char** argv) {
             else continue;
             std::printf("RR LINK %s\n", mode.c_str());
         }
-        if (line.rfind("effect-profile ", 0) == 0) {
+        bool refreshed = false;
+        if (fleet.count > 1 && line.rfind("refresh ", 0) == 0) {
+            // Validate a complete replacement on isolated decoders. Never touch an active
+            // session, an outstanding offer, or a decoder with an unresolved fault.
+            std::istringstream input(line.substr(8));
+            Tick version{};
+            auto updates = installed;
+            bool valid = (input >> version) && version == control.revision &&
+                control.owner == "none" && control.offered == "none" && !fleet.local_stop_required;
+            for (unsigned i = 0; valid && i < fleet.count; ++i) {
+                const auto& link = *fleet.links[i];
+                SimulatedDecoder probe(link.bench.d, epoch);
+                valid = link.decoder.inhibited() && !link.decoder.motor() && !link.decoder.tripped() &&
+                    link.cab.display() != Display::uncertain && !link.cab.offered() &&
+                    updates[i].emplace().read(input) && updates[i]->apply(probe);
+            }
+            if (valid) {
+                for (unsigned i = 0; i < fleet.count; ++i)
+                    if (!updates[i]->apply(fleet.links[i]->decoder)) return 1;
+                installed = updates;
+                refreshed = true;
+                ++fleet.generation;
+                ++control.revision;
+                reporter = Reporter{};
+                next = now;
+            } else {
+                std::puts("RR DEFER");
+            }
+        } else if (line.rfind("effect-profile ", 0) == 0) {
             std::istringstream input(line.substr(15));
             Tick version{};
             std::string id;
@@ -146,8 +174,8 @@ int main(int argc, char** argv) {
             next = now + sample_interval;
         }
         if (fleet.count > 1)
-            std::printf("RR FLEET %llu %u %d %d\n", static_cast<unsigned long long>(fleet.generation),
-                        fleet.selected, fleet.local_stop_required, static_cast<int>(radio.loss));
+            std::printf("RR FLEET %llu %u %d %d%s\n", static_cast<unsigned long long>(fleet.generation),
+                        fleet.selected, fleet.local_stop_required, static_cast<int>(radio.loss), refreshed ? " updated" : "");
         reporter.update(radio.cab, now, &radio.decoder);
         report(radio.decoder);
         report(radio.cab);

@@ -146,7 +146,7 @@ function menuScreen(s, active) {
   } else if (page === 2 && s.fleet) {
     const {slot, count, blocked} = s.fleet;
     const action = blocked ? "Use local stop" : active ? (s.cab.demand ? "Zero first" : "Release") :
-      s.cab?.offer ? "Claim" : s.decoder?.inhibited ? "Selected" : "Stop first";
+      s.fleet.unavailable ? "Unavailable" : s.cab?.offer ? "Claim" : s.decoder?.inhibited ? "Selected" : "Stop first";
     const other = blocked || active || s.cab?.offer || !s.decoder?.inhibited ? "Locked" : "Choose";
     for (let i = 0; i < count; ++i)
       row(s.fleet.names?.[i] ?? "Loco " + (i + 1), i === slot ? action : other, i === cursor);
@@ -189,6 +189,7 @@ function panel(s, active) {
   const perf = s.fleet?.performance;
   $("rosterInfo").hidden = !perf;
   if (perf) {
+    $("rosterSync").textContent = s.fleet.unavailable ? "Claims paused · " + s.fleet.sync : s.fleet.sync ?? "";
     $("rosterName").textContent = [s.fleet.names[s.fleet.slot], s.fleet.model].filter(Boolean).join(" · ");
     $("rosterPerf").textContent = "Layout settings · Max " + perf.maximum + "% · Accel " +
       perf.acceleration + "%/s · Brake " + perf.braking + "%/s · Momentum " + (perf.momentum ? "on" : "off");
@@ -366,8 +367,8 @@ function render(s) {
   );
   $("ack").textContent = accepted ? pct(c.demand) : "—";
   $("direct").textContent = pct(d?.demand);
-  $("offer").disabled = s.fleet?.blocked || !d?.inhibited || d.trip || c?.offer;
-  $("claim").disabled = !c?.offer || d?.trip || (!!gate && gate.offered !== "handheld");
+  $("offer").disabled = s.fleet?.unavailable || s.fleet?.blocked || !d?.inhibited || d.trip || c?.offer;
+  $("claim").disabled = s.fleet?.unavailable || !c?.offer || d?.trip || (!!gate && gate.offered !== "handheld");
   $("transfer").hidden = !gate;
   if (gate) {
     const web = gate.owner === "web";

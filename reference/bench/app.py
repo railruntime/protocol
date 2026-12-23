@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """RailRuntime bench. Local simulator by default, or two wired diagnostic consoles."""
 import argparse
+from http.client import HTTPConnection, HTTPSConnection, HTTPException
+from urllib.parse import urlencode, urlsplit
+from hashlib import sha256
 from collections import deque
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,6 +35,10 @@ COMMANDS = {"bench": {"restart", "storage"}, "decoder": {"offer", "stop", "trip"
 def load_roster(path):
     with path.open("rb") as source:
         raw = source.read(65537)
+    return parse_roster(raw)
+
+
+def parse_roster(raw):
     if len(raw) > 65536:
         raise ValueError
     data = json.loads(raw)
@@ -55,12 +62,122 @@ def load_roster(path):
                 type(perf[k]) is not int or not 1 <= perf[k] <= 100 for k in ("maximum", "acceleration", "braking")):
             raise ValueError
         Bench.profile_args(entry["profile"])
-        roster.append(dict(name=f"{mark} {number}".strip(), model=model, profile=entry["profile"], performance=perf))
+        roster.append(dict(id=identity, name=f"{mark} {number}".strip(), model=model, profile=entry["profile"], performance=perf))
     return roster
 
 
+INVALID_ROSTER = (ValueError, KeyError, TypeError, RecursionError)
+
+
+class RosterSync:
+    """Read-only, direct connections. Never follow redirects with credentials."""
+    def __init__(self, origin, key, path, seed):
+        url = urlsplit(origin)
+        if (not url.hostname or url.username is not None or url.query or url.fragment or
+                url.path not in ("", "/") or url.port == 0 or
+                not (url.scheme == "https" or
+                     (url.scheme == "http" and url.hostname in ("127.0.0.1", "::1", "localhost"))) or
+                not re.fullmatch("[a-f0-9]{64}", key)):
+            raise ValueError
+        self.url, self.key = url, key
+        self.ids = [e["id"] for e in seed]
+        self.route = "/api/handheld-fleet?" + urlencode({"id": self.ids}, doseq=True)
+        version = sha256((origin + json.dumps(seed, sort_keys=True)).encode()).hexdigest()[:16]
+        self.path = path.with_name(path.name + "." + version + ".cache")
+        self.status = "Checking roster"
+        self.blocked = False
+
+    def check(self, raw):
+        entries = parse_roster(raw)
+        if [e["id"] for e in entries] != self.ids:
+            raise ValueError
+        return entries
+
+    def cached(self):
+        with self.path.open("rb") as source:
+            return source.read(65537 + len(b"unavailable\n"))
+
+    def restore(self, seed):
+        try:
+            raw = self.cached()
+            if raw.startswith(b"unavailable\n"):
+                self.blocked = True
+                self.status = "Check fleet eligibility"
+                raw = raw.split(b"\n", 1)[1]
+            return self.check(raw)
+        except (OSError, *INVALID_ROSTER):
+            return seed
+
+    def save(self, raw):
+        try:
+            previous = self.cached()
+        except OSError:
+            previous = b""
+        if raw is None:
+            # A server conflict must survive disconnection and restart.
+            raw = b"unavailable\n" + previous.removeprefix(b"unavailable\n")
+        if previous == raw:
+            return
+        try:
+            with tempfile.TemporaryDirectory(dir=self.path.parent) as directory:
+                pending = Path(directory) / "roster"
+                with pending.open("wb") as out:
+                    os.chmod(pending, 0o600)
+                    out.write(raw)
+                    out.flush()
+                    os.fsync(out.fileno())
+                os.replace(pending, self.path)
+        except OSError:
+            self.status += " · Cache write failed"
+
+    def poll(self, bench):
+        connection = HTTPSConnection if self.url.scheme == "https" else HTTPConnection
+        host = "127.0.0.1" if self.url.scheme == "http" and self.url.hostname == "localhost" else self.url.hostname
+        conn = connection(host, self.url.port, timeout=2)
+        try:
+            conn.request("GET", self.route, headers={"Authorization": "Bearer " + self.key})
+            response = conn.getresponse()
+            if response.status == 409:
+                self.blocked = True
+                self.status = "Fleet unavailable · Check roster before claiming"
+                self.save(None)
+                return
+            if response.status != 200:
+                self.status = "Using saved roster · Server returned " + str(response.status)
+                return
+            raw = response.read(65537)
+            entries = self.check(raw)
+        except (OSError, HTTPException):
+            self.status = "Offline · Using saved roster"
+            return
+        except INVALID_ROSTER:
+            self.status = "Invalid update · Using saved roster"
+            return
+        finally:
+            conn.close()
+        if bench.stopping.is_set():
+            return
+        if entries != bench.roster and not bench.refresh(entries):
+            self.status = "Update waiting · Release control and clear faults"
+            return
+        self.blocked = False
+        self.status = "Roster synced · " + time.strftime("%H:%M:%S")
+        self.save(raw)
+
+    def run(self, bench):
+        while not bench.stopping.is_set():
+            if not bench.selection:
+                bench.stopping.wait(.1)
+                continue
+            self.poll(bench)
+            bench.stopping.wait(5)
+
+
 class Bench:
-    def __init__(self, simulated, web_control=False, fleet=1, roster=None):
+    def __init__(self, simulated, web_control=False, fleet=1, roster=None, sync=None):
+        self.sync = sync
+        self.refresh_done = threading.Event()
+        self.pending_roster = None
         self.roster = roster
         if roster is not None:
             fleet = len(roster)
@@ -141,9 +258,19 @@ class Bench:
                     self.control = None
                     self.menu = None
                     self.pending_profile = None
-                fleet = re.fullmatch(r"RR FLEET (\d+) ([0-3]) ([01]) ([0-4])", line)
+                if line == "RR DEFER":
+                    self.pending_roster = None
+                    self.refresh_done.set()
+                    return
+                fleet = re.fullmatch(r"RR FLEET (\d+) ([0-3]) ([01]) ([0-4])( updated)?", line)
                 if fleet and self.fleet > 1:
-                    generation, slot, blocked, loss = map(int, fleet.groups())
+                    generation, slot, blocked, loss = map(int, fleet.groups()[:4])
+                    if fleet[5] and self.pending_roster:
+                        self.roster = self.pending_roster
+                        self.event("host", "Updated locomotive profiles")
+                    if self.pending_roster and generation != self.selection["generation"]:
+                        self.pending_roster = None
+                        self.refresh_done.set()
                     if not self.selection or generation != self.selection["generation"]:
                         self.latest.clear()
                         self.samples.clear()
@@ -260,6 +387,8 @@ class Bench:
                     result["age"] = int(age * 1000) if result[key] else None
             if self.selection and not signed:
                 result["fleet"] = self.selection.copy()
+                if self.sync:
+                    result["fleet"].update(sync=self.sync.status, unavailable=self.sync.blocked)
                 if self.roster:
                     result["fleet"]["names"] = [e["name"] for e in self.roster]
                     entry = self.roster[self.selection["slot"]]
@@ -281,7 +410,7 @@ class Bench:
     def apply_profile(self, data):
         # Called with writes and state locked. Only numbers and a digest reach stdin.
         key, slots = data["profileId"], data["profile"]
-        if not re.fullmatch("[a-f0-9]{64}", key) or not isinstance(slots, list) or len(slots) != 8:
+        if not re.fullmatch("[a-f0-9]{64}", key):
             raise ValueError
         args = self.profile_args(slots)
         self.pending_profile = (key, slots)
@@ -385,6 +514,10 @@ class Bench:
             prefix = target + " " if self.simulated else ""
             with self.lock:
                 if self.fleet > 1:
+                    if self.sync and self.sync.blocked and (command in ("offer", "claim") or
+                            (command.startswith("menu ") and " select " in command and
+                             self.control and self.control["offered"] == "handheld")):
+                        raise ValueError
                     if not self.selection or generation != self.selection["generation"]:
                         raise ValueError
                     prefix = str(self.selection["generation"]) + " " + prefix
@@ -412,6 +545,24 @@ class Bench:
             for key in PATTERNS:
                 if source == "host" or source == ("cab" if key == "sample" else key):
                     self.latest.pop(key, None)
+
+    def refresh(self, entries):
+        profiles = " ".join(self.profile_args(e["profile"]) for e in entries)
+        with self.writes:
+            with self.lock:
+                if not self.selection or not self.control or self.pending_roster:
+                    return False
+                if self.control["owner"] != "none" or self.control["offered"] != "none":
+                    return False
+                self.refresh_done.clear()
+                self.pending_roster = entries
+                line = f'{self.selection["generation"]} refresh {self.control["revision"]} {profiles}\n'.encode("ascii")
+            try:
+                if self.ports["host"].write(line) != len(line):
+                    return False
+            except (OSError, ValueError):
+                return False
+        return self.refresh_done.wait(1) and self.roster == entries
 
     def pulse(self):
         while not self.stopping.wait(.1):
@@ -452,6 +603,8 @@ class Bench:
             self.ports["host"] = child.stdin
             start_thread(self.read, "host", child.stdout)
             start_thread(self.pulse)
+            if self.sync:
+                start_thread(self.sync.run, self)
         else:
             import serial
             for source, path in (("decoder", decoder), ("cab", throttle)):
@@ -550,6 +703,7 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--web-control", action="store_true")
+    parser.add_argument("--sync", metavar="ORIGIN", help="refresh exported slots from the server")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--roster", type=Path, help="handheld.json exported from Devices")
     group.add_argument("--fleet", type=int, choices=range(1, 5), default=1,
@@ -559,6 +713,16 @@ def main():
         roster = load_roster(args.roster) if args.roster else None
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         parser.error("Cannot read handheld roster. Export two to four locomotives from Devices.")
+    sync = None
+    token = os.environ.pop("RAILRUNTIME_HANDHELD_KEY", "")
+    if args.sync is not None:
+        if not roster:
+            parser.error("--sync requires --roster")
+        try:
+            sync = RosterSync(args.sync, token, args.roster, roster)
+            roster = sync.restore(roster)
+        except ValueError:
+            parser.error("Use HTTPS or loopback HTTP and set RAILRUNTIME_HANDHELD_KEY to 64 lowercase hex characters")
     if bool(args.decoder) != bool(args.throttle) or (args.decoder and args.decoder == args.throttle):
         parser.error("Specify two distinct serial ports or neither.")
     with ExitStack() as stack:
@@ -575,7 +739,7 @@ def main():
             parser.error("Fleet simulation requires a standalone host without serial ports or server monitoring")
         server.monitor_key = bytes.fromhex(key)
         server.instance = secrets.token_hex(16)
-        server.bench = Bench(not args.decoder, args.web_control, args.fleet, roster)
+        server.bench = Bench(not args.decoder, args.web_control, args.fleet, roster, sync)
         server.bench.start(stack, args.decoder, args.throttle)
         server.server_activate()
         url = "http://" + server.host

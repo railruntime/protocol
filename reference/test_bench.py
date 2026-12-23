@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from bench.app import Bench, Handler, load_roster
+from bench.app import Bench, Handler, load_roster, RosterSync, parse_roster
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -207,6 +207,65 @@ class Desktop(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load()
 
+    def test_roster_sync(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fleet.json"
+            entries = [dict(id=str(i), reportingMark="PRR", roadNumber=str(i), classification="GP7",
+                            performance=dict(maximum=50, acceleration=8, braking=12, momentum=True),
+                            profile=[dict(label="Lamp", enabled=True, pulse=False)] * 8) for i in range(2)]
+
+            def encode(items):
+                return json.dumps(dict(format="railruntime.handheld.v1", locomotives=items)).encode()
+
+            seed = parse_roster(encode(entries))
+            token = "a" * 64
+            for origin in ("http://rail.local", "https://user@server", "https://example.org/path"):
+                with self.assertRaises(ValueError):
+                    RosterSync(origin, token, path, seed)
+            sync = RosterSync("http://127.0.0.1:8080", token, path, seed)
+            b = Bench(True, roster=seed, sync=sync)
+            b.parse("host", "RR FLEET 1 0 0 0")
+            with patch("bench.app.HTTPConnection") as http:
+                conn = http.return_value
+                response = conn.getresponse.return_value
+                response.status = 200
+                response.read.return_value = encode(entries)
+                sync.poll(b)
+                conn.request.assert_called_once_with("GET", "/api/handheld-fleet?id=0&id=1",
+                                                     headers={"Authorization": "Bearer " + token})
+                self.assertNotIn(token, sync.path.read_text())
+                entries[1]["roadNumber"] = "080"
+                response.read.return_value = encode(entries[::-1])
+                sync.poll(b)
+                self.assertIn("Invalid update", sync.status)
+                self.assertEqual(sync.restore(seed), seed)
+                response.read.return_value = encode(entries)
+                sync.poll(b)
+                self.assertIn("waiting", sync.status)
+                self.assertEqual(sync.restore(seed), seed)
+                b.roster = parse_roster(encode(entries))
+                sync.poll(b)
+                conn.request.side_effect = TimeoutError
+                sync.poll(b)
+                self.assertIn("Offline", sync.status)
+                self.assertEqual(sync.restore(seed)[1]["name"], "PRR 080")
+                conn.request.side_effect = None
+                response.status = 409
+                sync.poll(b)
+                with self.assertRaises(ValueError):
+                    b.ports["host"] = BytesIO()
+                    b.write("decoder", "offer", generation=1)
+                b.write("decoder", "stop", generation=1)
+                self.assertTrue(sync.blocked)
+                restarted = RosterSync("http://127.0.0.1:8080", token, path, seed)
+                self.assertEqual(restarted.restore(seed)[1]["name"], "PRR 080")
+                self.assertTrue(restarted.blocked)
+                response.status = 200
+                sync.poll(b)
+                self.assertFalse(sync.blocked)
+                sync.path.write_bytes(b"{")
+                self.assertEqual(sync.restore(seed), seed)
+
     def test_fleet(self):
         with self.assertRaises(ValueError):
             Bench(False, fleet=2)
@@ -243,13 +302,25 @@ class Desktop(unittest.TestCase):
         with ExitStack() as stack:
             b.start(stack, None, None)
             first = wait(lambda s: True)["fleet"]["generation"]
+            changed = json.loads(json.dumps(roster))
+            changed[2]["profile"][0]["label"] = "Marker"
+            send("decoder", "trip")
+            wait(lambda s: s["decoder"]["trip"])
+            self.assertFalse(b.refresh(changed))
+            send("decoder", "clear")
+            wait(lambda s: not s["decoder"]["trip"])
+            self.assertTrue(b.refresh(changed))
+            self.assertEqual(b.roster, changed)
+            wait(lambda s: s["fleet"]["generation"] > first)
             key()
             key()
             claim()
             send("cab", "fn 0 1")
             wait(lambda s: s["sample"] and s["sample"]["levels"][0] == 100)
+            self.assertFalse(b.refresh(roster))
             send("cab", "drive 300")
             wait(lambda s: s["cab"]["demand"] == 300)
+            self.assertFalse(b.refresh(roster))
             key()
             key()
             self.assertEqual(key()["decoder"]["demand"], 300)
