@@ -545,3 +545,19 @@ footer span:last-child {
 #speedLegend[hidden] { display: none; }
 #speedLegend span:first-child { color: #ffad6b; }
 #speedLegend span:last-child { color: #65e2cf; }
+#train { padding: 14px 20px; border-bottom: 1px solid #455256; }
+#trainName { overflow-wrap: anywhere; }
+#trainLimit { white-space: nowrap; color: #83e1d2; }
+#trainWarning { margin: 6px 0; }
+.unit { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 12px 0; align-items: center; border-top: 1px solid #455256; }
+.unit strong { overflow-wrap: anywhere; }
+.unit select { grid-area: 2 / 2; max-width: 150px; padding: 5px; font-size: 12px; }
+.unit span { font: 13px var(--mono); text-align: right; }
+.unit small { color: #b3bfbd; }
+#trainWarning { color: #c3cfd0; }
+#trainWarning.alarm, .movingFault span { color: #ffb298; font-weight: bold; }
+.unit select { background: #283438; color: #e7eded; border: 1px solid #526367; border-radius: 5px; }
+@media (max-width: 480px) {
+  .unit select { grid-area: 3 / 1 / 4 / 3; max-width: none; }
+  .unit small { grid-column: 1 / -1; }
+}

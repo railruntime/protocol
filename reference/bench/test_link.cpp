@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "ownership.hpp"
+#include "consist.hpp"
 #include <cassert>
 
 using railruntime::simulation::Link;
@@ -336,7 +336,85 @@ static void performance() {
     assert(l.decoder.motor() == 0);
 }
 
+static void consist_control() {
+    using namespace railruntime::simulation;
+    Fleet fleet;
+    fleet.count = 2;
+    fleet.restart(1);
+    Ownership owner;
+    Consist train{fleet, owner};
+    train.mounts[1] = {true, true, 10};
+    auto& a = *fleet.links[0];
+    auto& b = *fleet.links[1];
+    assert(b.decoder.performance({55, 10, 20, false}));
+    assert(train.limit() == 500);
+    auto enter = [&](Tick now) {
+        train.handle("decoder offer", {}, now);
+        train.handle("cab claim", {}, now);
+        assert(train.accepted());
+        outputs(a, now);
+        outputs(b, now);
+    };
+    enter(1);
+    train.drive(501, 2);
+    assert(train.stopped());
+    train.drive(500, 3);
+    assert(a.decoder.motor() == 500 && b.decoder.motor() == -550);
+    train.drive(-100, 4);
+    assert(train.target == 500);
+    train.handle("cab fn 0 1", {}, 5);
+    assert(outputs(a, 5) == 1 && outputs(b, 5) == 0);
+    train.handle("cab keep", {}, 6);
+    train.handle("cab stop", {}, 7);
+    stopped(a);
+    stopped(b);
+    assert(!fleet.local_stop_required);
+
+    enter(8);
+    train.drive(-300, 9);
+    assert(a.decoder.motor() == -300 && b.decoder.motor() == 330);
+    b.loss = Loss::commands;
+    train.drive(-200, 10);
+    stopped(a);
+    assert(b.decoder.motor() == 330 && fleet.local_stop_required && owner.owner == "none");
+    train.handle("decoder offer", {}, 11);
+    assert(owner.offered == "none");
+    b.advance(8 + window);
+    stopped(b);
+    assert(b.engineStats.watchdog == 1);
+    b.loss = Loss::none;
+    train.handle("decoder stop", {}, 11000);
+    train.handle("decoder offer", {}, 11001);
+    b.loss = Loss::replies;
+    train.handle("cab claim", {}, 11002);
+    stopped(a);
+    stopped(b);
+    assert(fleet.local_stop_required && owner.owner == "none");
+
+    b.loss = Loss::none;
+    train.handle("decoder stop", {}, 11003);
+    enter(11004);
+    train.drive(100, 11005);
+    b.loss = Loss::telemetry;
+    outputs(a, 13500);
+    train.supervise(13500);
+    stopped(a);
+    stopped(b);
+    assert(fleet.local_stop_required);
+
+    b.loss = Loss::none;
+    train.handle("decoder stop", {}, 14000);
+    enter(14001);
+    train.drive(200, 14002);
+    b.local("trip", 14003);
+    train.supervise(14003);
+    stopped(a);
+    stopped(b);
+    assert(fleet.local_stop_required);
+}
+
 int main() {
+    consist_control();
     performance();
     menu_navigation();
     handheld();

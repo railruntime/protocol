@@ -266,6 +266,31 @@ class Desktop(unittest.TestCase):
                 sync.path.write_bytes(b"{")
                 self.assertEqual(sync.restore(seed), seed)
 
+    def test_consist_snapshot(self):
+        entries = [dict(id=str(i), reportingMark="RR", roadNumber=str(i), classification="GP7",
+                        performance=dict(maximum=60, acceleration=8, braking=12, momentum=False),
+                        profile=[dict(label="Lamp", enabled=True, pulse=False)] * 8) for i in range(2)]
+        entries[1].update(reversed=True, trim=-10)
+        doc = dict(format="railruntime.consist.v1", consist=dict(id="train", name="Local"), locomotives=entries)
+        roster = parse_roster(json.dumps(doc).encode())
+        sync = RosterSync("https://rail.example", "a" * 64, Path("test.json"), roster)
+        self.assertIn("&consist=train", sync.route)
+        with self.assertRaises(ValueError):
+            sync.check(json.dumps(dict(doc, format="railruntime.handheld.v1")).encode())
+        entries[1]["trim"] = 21
+        with self.assertRaises(ValueError):
+            parse_roster(json.dumps(doc).encode())
+        b = Bench(True, roster=roster)
+        b.parse("host", "RR FLEET 1 0 0 0")
+        b.parse("host", "RR GROUP 100 600 100,100,0,0,1 -90,-90,0,2,1")
+        trailing = b.snapshot()["consist"]["members"][1]
+        self.assertEqual((trailing["speed"], trailing["trim"], trailing["link"]), (-90, -10, "commands"))
+        b.ports["host"] = BytesIO()
+        with self.assertRaises(ValueError):
+            b.write("link", "2 off", generation=1)
+        b.write("link", "1 off", generation=1)
+        self.assertEqual(b.ports["host"].getvalue(), b"1 link 1 off\n")
+
     def test_fleet(self):
         with self.assertRaises(ValueError):
             Bench(False, fleet=2)

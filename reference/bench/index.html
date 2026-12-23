@@ -52,8 +52,13 @@
       <div class="columns">
         <section class="scope">
           <div class="title">
-            <h2>Decoder telemetry</h2>
+            <h2 id="telemetryTitle">Decoder telemetry</h2>
             <span id="verified" class="status">Awaiting offer</span>
+          </div>
+          <div id="train" hidden>
+            <div class="readout"><strong id="trainName"></strong><span id="trainLimit"></span></div>
+            <p id="trainWarning" role="status"></p>
+            <div id="units"></div>
           </div>
           <div class="instruments">
             <div>
@@ -178,7 +183,7 @@
               ><button id="trip">Trip fault</button>
             </div>
             <div id="radio" hidden>
-              <label for="link">Simulated radio</label>
+              <label for="link" id="linkLabel">Simulated radio</label>
               <select id="link">
                 <option value="on">Normal delivery</option>
                 <option value="off">Interrupt all traffic</option>

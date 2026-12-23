@@ -51,6 +51,21 @@ The file replaces the numeric `--fleet` option. The simulator assigns one synthe
 
 The versioned `railruntime.handheld.v1` JSON document contains a `locomotives` array with unique equipment IDs. No pairing secrets, motion authority or active functions are transferred. By default there is no ongoing server connection. Download again after changes or enable refresh below.
 
+### Drive a saved consist
+
+1. In the server’s **Consists** editor, save two to four in-service locomotives with their orientation and trim. Unpowered cars may appear anywhere. In **Devices → Handheld → Control mode**, choose that consist and download **handheld.json**.
+2. Launch `python3 -B reference/bench/app.py --roster /path/to/handheld.json`. The optional `--sync` flag works with a saved consist. Choose **Offer all** and **Claim all**, or claim from **Handheld → Menu → Consist**. The group needs a confirmed session on every decoder. Individual switching uses a separate fleet export.
+3. Use the slider or dial. The panel target is the consist command. Each row shows local signed demand and speed, orientation, trim, inhibition and telemetry freshness. The graph and function controls belong to the first locomotive. Use **Keep alive** to supervise every unit. Function commands only reach the lead.
+4. Request zero and wait for every speed to reach zero before reversing or selecting **Release all** in the menu. Emergency stop sends a separate Stop to every unit regardless of speed.
+
+The [host coordinator](consist.hpp) scales each demand by 100% plus trim (−20% through +20%), rounds to the nearest tenth of a percentage point and flips the sign for reversed units. The group limit respects every locomotive’s maximum. For example, +20% becomes −23% with +15% trim and reversed mounting. Each unit runs its own acceleration and braking profile. This simulation does not model couplers, wheel slip or load sharing.
+
+**Test a partial stop.** With low simulated demand, select **Drop commands** on the trailing unit and request Emergency stop. Check each local speed. A lost command can leave a unit moving until its independent watchdog expires. Use **Local stop all** to inhibit every decoder directly, restore normal delivery and make a fresh offer. This local simulator shortcut has no physical equivalent built into the handheld.
+
+Missing acknowledgements, stale telemetry, a trip or loss of a session trigger a group stop request and lock out further control until local recovery. This is coordinated best effort over independent simulated radios. No group packet, physical pairing or server-side motion authority is created.
+
+A `railruntime.consist.v1` document contains a consist ID and name, the ordered powered units and their per-unit `reversed` and `trim` settings. Refresh reads the same consist ID and exact powered-unit order. Changed settings wait for release. Re-export after adding, removing or reordering locomotives.
+
 ### Simulated speed and momentum
 
 In roster mode the slider and dial stop at the selected locomotive’s maximum in either direction. The simulated decoder independently caps speed. With momentum enabled, acceleration and braking are percentage points of full speed per second. For example, with a 40% maximum, 10%/s acceleration and 20%/s braking, reaching full permitted speed takes four seconds and braking to zero takes two. Turning momentum off makes ordinary speed changes immediate.

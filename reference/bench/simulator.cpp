@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Host-only. No network or physical outputs. stdin is driven by the bench launcher.
-#include "fleet.hpp"
+#include "consist.hpp"
 #include <sstream>
 #include "bench_report.hpp"
 #include <chrono>
@@ -15,14 +15,15 @@ struct Settings {
     railruntime::control::Effects effects{};
 
     railruntime::simulation::Performance performance{};
+    railruntime::simulation::Mount mount{};
 
     bool read(std::istream& input, bool roster = true) {
         for (auto& slot : profile) input >> slot;
         for (auto& channel : routes) input >> channel;
         for (auto& e : effects) input >> e.mode >> e.brightness >> e.interval >> e.partner;
         if (roster) input >> performance.maximum >> performance.acceleration >>
-            performance.braking >> performance.momentum;
-        return input && performance.valid();
+            performance.braking >> performance.momentum >> mount.grouped >> mount.reversed >> mount.trim;
+        return input && performance.valid() && mount.trim >= -20 && mount.trim <= 20;
     }
     bool apply(SimulatedDecoder& decoder) const {
         return decoder.performance(performance) && decoder.configure(profile, routes, effects);
@@ -46,6 +47,8 @@ int main(int argc, char** argv) {
     }
     Reporter reporter;
     railruntime::simulation::Ownership control;
+    railruntime::simulation::Consist train{fleet, control};
+    const bool grouped = fleet.count > 1 && installed[0] && installed[0]->mount.grouped;
     const auto start = std::chrono::steady_clock::now();
     Tick next = 0;
     std::string line;
@@ -64,6 +67,7 @@ int main(int argc, char** argv) {
             ready = false;
             control.menu.step = 25;
             control.reset();
+            train.target = 0;
             reporter = Reporter{};
             next = now;
             std::puts("RR LINK on");
@@ -84,16 +88,26 @@ int main(int argc, char** argv) {
         auto& radio = fleet.current();
         const auto previous = radio.engineStats.rx;
 
-        control.reconcile(radio);
+        if (grouped) {
+            for (unsigned i = 0; i < fleet.count; ++i) train.mounts[i] = installed[i]->mount;
+            train.supervise(now);
+        } else control.reconcile(radio);
         if (line.rfind("link ", 0) == 0) {
-            const auto mode = line.substr(5);
-            if (mode == "on") radio.loss = Link::Loss::none;
-            else if (mode == "off") radio.loss = Link::Loss::all;
-            else if (mode == "commands") radio.loss = Link::Loss::commands;
-            else if (mode == "replies") radio.loss = Link::Loss::replies;
-            else if (mode == "telemetry") radio.loss = Link::Loss::telemetry;
+            auto mode = line.substr(5);
+            unsigned index = fleet.selected;
+            if (grouped && mode.size() > 2 && mode[0] >= '0' && mode[0] <= '3' && mode[1] == ' ') {
+                index = static_cast<unsigned>(mode[0] - '0');
+                if (index >= fleet.count) continue;
+                mode.erase(0, 2);
+            }
+            auto& endpoint = *fleet.links[index];
+            if (mode == "on") endpoint.loss = Link::Loss::none;
+            else if (mode == "off") endpoint.loss = Link::Loss::all;
+            else if (mode == "commands") endpoint.loss = Link::Loss::commands;
+            else if (mode == "replies") endpoint.loss = Link::Loss::replies;
+            else if (mode == "telemetry") endpoint.loss = Link::Loss::telemetry;
             else continue;
-            std::printf("RR LINK %s\n", mode.c_str());
+            if (!index) std::printf("RR LINK %s\n", mode.c_str());
         }
         bool refreshed = false;
         if (fleet.count > 1 && line.rfind("refresh ", 0) == 0) {
@@ -109,12 +123,13 @@ int main(int argc, char** argv) {
                 SimulatedDecoder probe(link.bench.d, epoch);
                 valid = link.decoder.inhibited() && !link.decoder.motor() && !link.decoder.tripped() &&
                     link.cab.display() != Display::uncertain && !link.cab.offered() &&
-                    updates[i].emplace().read(input) && updates[i]->apply(probe);
+                    updates[i].emplace().read(input) && updates[i]->mount.grouped == grouped && updates[i]->apply(probe);
             }
             if (valid) {
                 for (unsigned i = 0; i < fleet.count; ++i)
                     if (!updates[i]->apply(fleet.links[i]->decoder)) return 1;
                 installed = updates;
+                for (unsigned i = 0; i < fleet.count; ++i) train.mounts[i] = installed[i]->mount;
                 refreshed = true;
                 ++fleet.generation;
                 ++control.revision;
@@ -123,6 +138,8 @@ int main(int argc, char** argv) {
             } else {
                 std::puts("RR DEFER");
             }
+        } else if (grouped) {
+            train.handle(line, installed[0]->profile, now);
         } else if (line.rfind("effect-profile ", 0) == 0) {
             std::istringstream input(line.substr(15));
             Tick version{};
@@ -176,8 +193,15 @@ int main(int argc, char** argv) {
         }
         if (now >= next || radio.engineStats.rx != previous || line.rfind("decoder ", 0) == 0) {
             radio.notify(radio.decoder.sample(now), now);
+            if (grouped) {
+                for (unsigned i = 1; i < fleet.count; ++i) {
+                    auto& unit = *fleet.links[i];
+                    unit.notify(unit.decoder.sample(now), now);
+                }
+            }
             next = now + sample_interval;
         }
+        if (grouped) train.supervise(now);
         if (fleet.count > 1)
             std::printf("RR FLEET %llu %u %d %d%s\n", static_cast<unsigned long long>(fleet.generation),
                         fleet.selected, fleet.local_stop_required, static_cast<int>(radio.loss), refreshed ? " updated" : "");
@@ -187,7 +211,18 @@ int main(int argc, char** argv) {
                         radio.decoder.inhibited(), radio.decoder.tripped(), radio.decoder.demand(), radio.decoder.motor());
         else
             report(radio.decoder);
-        report(radio.cab);
+        if (grouped) {
+            std::printf("RR GROUP %d %d", train.target, train.limit());
+            for (unsigned i = 0; i < fleet.count; ++i) {
+                auto& l = *fleet.links[i];
+                std::printf(" %d,%d,%d,%d,%d", l.decoder.demand(), l.decoder.motor(),
+                    l.decoder.inhibited(), static_cast<int>(l.loss), l.cab.telemetry(now) != nullptr);
+            }
+            std::puts("");
+            std::printf("RR CAB %s offer=%d acknowledged=%d\n",
+                fleet.local_stop_required ? "uncertain" : control.owner != "none" ? "accepted" : "inhibited",
+                control.offered != "none", train.target);
+        } else report(radio.cab);
         std::printf("RR CONTROL %llu %s %s %s %d\n",
                     static_cast<unsigned long long>(control.revision), control.owner.c_str(),
                     control.offered.c_str(), state(radio.cab.display()), radio.cab.acknowledged());

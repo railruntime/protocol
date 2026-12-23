@@ -42,8 +42,13 @@ def parse_roster(raw):
     if len(raw) > 65536:
         raise ValueError
     data = json.loads(raw)
-    if not isinstance(data, dict) or data.get("format") != "railruntime.handheld.v1":
+    if not isinstance(data, dict) or data.get("format") not in ("railruntime.handheld.v1", "railruntime.consist.v1"):
         raise ValueError
+    group = None
+    if data["format"] == "railruntime.consist.v1":
+        group = data["consist"]
+        if not all(isinstance(group[k], str) and 0 < len(group[k].strip()) <= 80 for k in ("id", "name")):
+            raise ValueError
     entries = data["locomotives"]
     if not isinstance(entries, list) or not 2 <= len(entries) <= 4:
         raise ValueError
@@ -63,6 +68,11 @@ def parse_roster(raw):
             raise ValueError
         Bench.profile_args(entry["profile"])
         roster.append(dict(id=identity, name=f"{mark} {number}".strip(), model=model, profile=entry["profile"], performance=perf))
+        if group:
+            trim, reversed_unit = entry.get("trim", 0), entry.get("reversed", False)
+            if type(trim) is not int or not -20 <= trim <= 20 or type(reversed_unit) is not bool:
+                raise ValueError
+            roster[-1].update(consist=group, trim=trim, reversed=reversed_unit)
     return roster
 
 
@@ -82,6 +92,9 @@ class RosterSync:
         self.url, self.key = url, key
         self.ids = [e["id"] for e in seed]
         self.route = "/api/handheld-fleet?" + urlencode({"id": self.ids}, doseq=True)
+        self.group = seed[0].get("consist", {}).get("id")
+        if self.group:
+            self.route += "&" + urlencode({"consist": self.group})
         version = sha256((origin + json.dumps(seed, sort_keys=True)).encode()).hexdigest()[:16]
         self.path = path.with_name(path.name + "." + version + ".cache")
         self.status = "Checking roster"
@@ -89,7 +102,8 @@ class RosterSync:
 
     def check(self, raw):
         entries = parse_roster(raw)
-        if [e["id"] for e in entries] != self.ids:
+        if ([e["id"] for e in entries] != self.ids or
+                entries[0].get("consist", {}).get("id") != self.group):
             raise ValueError
         return entries
 
@@ -179,6 +193,8 @@ class Bench:
         self.refresh_done = threading.Event()
         self.pending_roster = None
         self.roster = roster
+        self.grouped = bool(roster and roster[0].get("consist"))
+        self.units = None
         if roster is not None:
             fleet = len(roster)
         if fleet not in range(1, 5) or (fleet > 1 and (not simulated or web_control)):
@@ -273,6 +289,7 @@ class Bench:
                         self.pending_roster = None
                         self.refresh_done.set()
                     if not self.selection or generation != self.selection["generation"]:
+                        self.units = None
                         self.latest.clear()
                         self.samples.clear()
                         self.speeds.clear()
@@ -285,6 +302,19 @@ class Bench:
                     self.selection = dict(generation=generation, slot=slot, count=self.fleet,
                                           blocked=bool(blocked))
                     self.link = ("on", "off", "commands", "replies", "telemetry")[loss]
+                    return
+                if self.grouped and line.startswith("RR GROUP "):
+                    fields = line.split()
+                    if len(fields) != 4 + self.fleet:
+                        return
+                    members = []
+                    for entry, values in zip(self.roster, fields[4:]):
+                        demand, speed, inhibited, loss, fresh = map(int, values.split(","))
+                        members.append(dict(name=entry["name"], reversed=entry["reversed"], trim=entry["trim"],
+                                            demand=demand, speed=speed, inhibited=bool(inhibited), fresh=bool(fresh),
+                                            link=("on", "off", "commands", "replies", "telemetry")[loss]))
+                    self.units = dict(name=self.roster[0]["consist"]["name"], target=int(fields[2]),
+                                      limit=int(fields[3]), members=members)
                     return
                 menu = re.fullmatch(r"RR MENU (\d+) ([0-5]) ([0-7]) (25|50|100)", line)
                 if menu:
@@ -395,6 +425,8 @@ class Bench:
                     result["age"] = int(age * 1000) if result[key] else None
             if self.selection and not signed:
                 result["fleet"] = self.selection.copy()
+                if self.units:
+                    result["consist"] = self.units
                 if self.sync:
                     result["fleet"].update(sync=self.sync.status, unavailable=self.sync.blocked)
                 if self.roster:
@@ -504,7 +536,10 @@ class Bench:
     def write(self, target, command, profile_id="", generation=None):
         if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
             raise ValueError
-        if self.web_control and (target, command) in (("decoder", "web"), ("cab", "handoff")):
+        if self.grouped and target == "link" and re.fullmatch(r"[0-3] (on|off|commands|replies|telemetry)", command):
+            if int(command[0]) >= self.fleet:
+                raise ValueError
+        elif self.web_control and (target, command) in (("decoder", "web"), ("cab", "handoff")):
             pass
         elif self.simulated and target == "cab" and re.fullmatch(
                 r"menu [0-9]{1,18} [0-9]{1,18} (select|scroll|back|close) -?([0-9]|[1-3][0-9]|40)", command):
@@ -531,6 +566,8 @@ class Bench:
                         raise ValueError
                     if self.roster and command.startswith("drive "):
                         limit = self.roster[self.selection["slot"]]["performance"]["maximum"] * 10
+                        if self.units:
+                            limit = self.units["limit"]
                         if abs(int(command[6:])) > limit:
                             raise ValueError
                     prefix = str(self.selection["generation"]) + " " + prefix
@@ -563,7 +600,8 @@ class Bench:
     def roster_args(cls, entry):
         p = entry["performance"]
         return (cls.profile_args(entry["profile"]) +
-                f' {p["maximum"]} {p["acceleration"]} {p["braking"]} {int(p["momentum"])}')
+                f' {p["maximum"]} {p["acceleration"]} {p["braking"]} {int(p["momentum"])}'
+                f' {int("consist" in entry)} {int(entry.get("reversed", False))} {entry.get("trim", 0)}')
 
     def refresh(self, entries):
         profiles = " ".join(self.roster_args(e) for e in entries)
