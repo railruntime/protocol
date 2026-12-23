@@ -38,6 +38,19 @@ def load_roster(path):
     return parse_roster(raw)
 
 
+def calibration_values(entry):
+    if "calibration" not in entry:
+        return [25, 50, 75, 100, 0, 0, 0]
+    c = entry["calibration"]
+    points = c["curve"]
+    if (not isinstance(points, list) or len(points) != 4 or
+            any(type(n) is not int or not 1 <= n <= 100 for n in points) or
+            points != sorted(points) or type(c["minimum"]) is not int or not 0 <= c["minimum"] <= 25 or
+            any(type(c[k]) is not int or not -20 <= c[k] <= 20 for k in ("forward", "reverse"))):
+        raise ValueError
+    return points + [c["minimum"], c["forward"], c["reverse"]]
+
+
 def parse_roster(raw):
     if len(raw) > 65536:
         raise ValueError
@@ -68,6 +81,9 @@ def parse_roster(raw):
             raise ValueError
         Bench.profile_args(entry["profile"])
         roster.append(dict(id=identity, name=f"{mark} {number}".strip(), model=model, profile=entry["profile"], performance=perf))
+        if "calibration" in entry:
+            calibration_values(entry)
+            roster[-1]["calibration"] = entry["calibration"]
         if group:
             trim, reversed_unit = entry.get("trim", 0), entry.get("reversed", False)
             if type(trim) is not int or not -20 <= trim <= 20 or type(reversed_unit) is not bool:
@@ -433,7 +449,8 @@ class Bench:
                     result["speeds"] = [[round(now - t, 2), speed] for t, speed in self.speeds if now - t <= 30]
                     result["fleet"]["names"] = [e["name"] for e in self.roster]
                     entry = self.roster[self.selection["slot"]]
-                    result["fleet"].update(model=entry["model"], performance=entry["performance"])
+                    result["fleet"].update(model=entry["model"], performance=entry["performance"],
+                                           calibration=entry.get("calibration"))
                     result["profile"] = self.profile
             if self.control and not signed and result["cab"] and result["decoder"]:
                 result["panelRevision"] = self.control["revision"]
@@ -601,7 +618,8 @@ class Bench:
         p = entry["performance"]
         return (cls.profile_args(entry["profile"]) +
                 f' {p["maximum"]} {p["acceleration"]} {p["braking"]} {int(p["momentum"])}'
-                f' {int("consist" in entry)} {int(entry.get("reversed", False))} {entry.get("trim", 0)}')
+                f' {int("consist" in entry)} {int(entry.get("reversed", False))} {entry.get("trim", 0)}'
+                + " " + " ".join(map(str, calibration_values(entry))))
 
     def refresh(self, entries):
         profiles = " ".join(self.roster_args(e) for e in entries)

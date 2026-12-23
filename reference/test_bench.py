@@ -195,6 +195,15 @@ class Desktop(unittest.TestCase):
                 path.write_text(json.dumps(dict(format="railruntime.handheld.v1", locomotives=entries)))
                 return load_roster(path)
             self.assertEqual(load()[1]["name"], "PRR 1")
+            calibration = dict(curve=[20, 45, 70, 100], minimum=4, forward=2, reverse=-5)
+            entries[1]["calibration"] = calibration
+            self.assertEqual(load()[1]["calibration"], calibration)
+            for invalid in (dict(minimum=26), dict(forward=-21), dict(reverse=True),
+                            dict(curve=[20, 40, 38, 100]), dict(curve=[0, 50, 75, 100])):
+                entries[1]["calibration"] = calibration | invalid
+                with self.assertRaises(ValueError):
+                    load()
+            del entries[1]["calibration"]
             entries[1]["id"] = "0"
             with self.assertRaises(ValueError):
                 load()

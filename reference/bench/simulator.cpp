@@ -21,8 +21,12 @@ struct Settings {
         for (auto& slot : profile) input >> slot;
         for (auto& channel : routes) input >> channel;
         for (auto& e : effects) input >> e.mode >> e.brightness >> e.interval >> e.partner;
-        if (roster) input >> performance.maximum >> performance.acceleration >>
-            performance.braking >> performance.momentum >> mount.grouped >> mount.reversed >> mount.trim;
+        if (roster) {
+            input >> performance.maximum >> performance.acceleration >> performance.braking >>
+                performance.momentum >> mount.grouped >> mount.reversed >> mount.trim;
+            for (auto& point : performance.curve) input >> point;
+            input >> performance.minimum >> performance.forward >> performance.reverse;
+        }
         return input && performance.valid() && mount.trim >= -20 && mount.trim <= 20;
     }
     bool apply(SimulatedDecoder& decoder) const {

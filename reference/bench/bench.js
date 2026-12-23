@@ -255,7 +255,7 @@ function panel(s, active) {
     $("rosterSync").textContent = s.fleet.unavailable ? "Claims paused · " + s.fleet.sync : s.fleet.sync ?? "";
     $("rosterName").textContent = [s.fleet.names[s.fleet.slot], s.fleet.model].filter(Boolean).join(" · ");
     $("rosterPerf").textContent = (s.consist ? "Lead · Max " : "Max ") + perf.maximum + "% · Accel " +
-      perf.acceleration + "%/s · Brake " + perf.braking + "%/s · Momentum " + (perf.momentum ? "on" : "off");
+      perf.acceleration + "%/s · Brake " + perf.braking + "%/s · Momentum " + (perf.momentum ? "on" : "off") + (s.fleet.calibration ? " · Calibrated" : "");
   }
   const browsing = !!s.menu?.page;
   $("switchPanel").disabled = browsing;

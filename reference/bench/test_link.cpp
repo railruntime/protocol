@@ -413,7 +413,44 @@ static void consist_control() {
     assert(fleet.local_stop_required);
 }
 
+static void calibration() {
+    using railruntime::simulation::Performance;
+    Performance p{};
+    for (int i = -1000; i <= 1000; ++i) assert(p.target(i) == i);
+    p.curve = {18, 39, 65, 90};
+    p.minimum = 6;
+    p.forward = 5;
+    p.reverse = -10;
+    assert(p.valid() && p.target(0) == 0 && p.target(1) == 60 && p.target(-1) == -60);
+    assert(p.target(250) == 189 && p.target(-500) == -351);
+    assert(p.target(375) == 299 && p.target(1000) == 945 && p.target(-1000) == -810);
+    p.maximum = 40;
+    p.curve = {40, 65, 80, 100};
+    assert(p.target(250) == 400 && p.target(-250) == -360);
+    Link l;
+    p.momentum = true;
+    assert(l.decoder.performance(p));
+    l.local("offer", 0);
+    l.send("claim", 1);
+    l.send("drive 10", 2);
+    l.advance(602);
+    assert(l.decoder.motor() == 60);
+    l.send("drive 0", 602);
+    l.advance(802);
+    assert(l.decoder.motor() == 20);
+    l.advance(902);
+    assert(!l.decoder.motor());
+    l.send("drive -250", 903);
+    l.advance(4503);
+    assert(l.decoder.motor() == -360);
+    l.send("stop", 4504);
+    stopped(l);
+    p.curve = {40, 10, 80, 100};
+    assert(!l.decoder.performance(p));
+}
+
 int main() {
+    calibration();
     consist_control();
     performance();
     menu_navigation();

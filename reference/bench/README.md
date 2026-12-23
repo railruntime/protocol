@@ -66,9 +66,19 @@ Missing acknowledgements, stale telemetry, a trip or loss of a session trigger a
 
 A `railruntime.consist.v1` document contains a consist ID and name, the ordered powered units and their per-unit `reversed` and `trim` settings. Refresh reads the same consist ID and exact powered-unit order. Changed settings wait for release. Re-export after adding, removing or reordering locomotives.
 
+### Speed matching
+
+In **Devices → Speed matching** on the server, tune a locomotive or compare a saved consist. Save the selected unit and release the synced group, or download a fresh roster. With no calibration the response is linear. A calibrated file needs a launcher with speed matching support. Older launchers may ignore the extra field.
+
+The optional per-locomotive `calibration` object contains four integer `curve` outputs (1–100, nondecreasing), `minimum` (0–25), and `forward` and `reverse` gains (−20 through +20). All are percentages of full scale except direction adjustments, which are relative percentages. The curve starts at zero and interpolates linearly between values at 25, 50, 75 and 100 percent demand.
+
+The simulator applies consist trim and mounting orientation first. It maps the resulting unit demand through the curve, applies the direction gain and rounds to a tenth of a percentage point. A nonzero target has a floor of at least 0.1% and the configured minimum, capped by that locomotive’s maximum. Zero always maps to zero. Momentum ramps toward this target, so braking can pass below the minimum. A safety stop clears speed immediately when delivered.
+
+The speed graph is simulated. These values do not specify PWM, motor voltage or a measured safe operating range.
+
 ### Simulated speed and momentum
 
-In roster mode the slider and dial stop at the selected locomotive’s maximum in either direction. The simulated decoder independently caps speed. With momentum enabled, acceleration and braking are percentage points of full speed per second. For example, with a 40% maximum, 10%/s acceleration and 20%/s braking, reaching full permitted speed takes four seconds and braking to zero takes two. Turning momentum off makes ordinary speed changes immediate.
+In roster mode the slider and dial stop at the selected locomotive’s maximum in either direction. The simulated decoder independently caps speed. With momentum enabled, acceleration and braking are percentage points of full speed per second. For example, with linear calibration, a 40% maximum, 10%/s acceleration and 20%/s braking, reaching full permitted speed takes four seconds and braking to zero takes two. Turning momentum off makes ordinary speed changes immediate.
 
 The orange trace is authenticated logical demand. The teal trace and **SIM SPEED** show the local [motion model](../cpp/performance.hpp), sampled separately from radio telemetry. Local speed remains visible during radio loss. Reported motion is the last radio observation and can lag. Neither trace measures physical movement. Trace exports include the local speed history under `speeds`.
 
