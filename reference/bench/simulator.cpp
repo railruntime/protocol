@@ -14,14 +14,18 @@ struct Settings {
     railruntime::control::OutputMap routes{};
     railruntime::control::Effects effects{};
 
-    bool read(std::istream& input) {
+    railruntime::simulation::Performance performance{};
+
+    bool read(std::istream& input, bool roster = true) {
         for (auto& slot : profile) input >> slot;
         for (auto& channel : routes) input >> channel;
         for (auto& e : effects) input >> e.mode >> e.brightness >> e.interval >> e.partner;
-        return static_cast<bool>(input);
+        if (roster) input >> performance.maximum >> performance.acceleration >>
+            performance.braking >> performance.momentum;
+        return input && performance.valid();
     }
     bool apply(SimulatedDecoder& decoder) const {
-        return decoder.configure(profile, routes, effects);
+        return decoder.performance(performance) && decoder.configure(profile, routes, effects);
     }
 };
 
@@ -124,8 +128,9 @@ int main(int argc, char** argv) {
             Tick version{};
             std::string id;
             Settings settings;
-            if (input >> version >> id && settings.read(input) && version == control.revision &&
-                radio.cab.display() != Display::uncertain && settings.apply(radio.decoder)) {
+            if (input >> version >> id && settings.read(input, false) && version == control.revision &&
+                radio.cab.display() != Display::uncertain &&
+                radio.decoder.configure(settings.profile, settings.routes, settings.effects)) {
                 installed[fleet.selected] = settings;
                 ++control.revision;
                 std::printf("RR PROFILE %s\n", id.c_str());
@@ -177,7 +182,11 @@ int main(int argc, char** argv) {
             std::printf("RR FLEET %llu %u %d %d%s\n", static_cast<unsigned long long>(fleet.generation),
                         fleet.selected, fleet.local_stop_required, static_cast<int>(radio.loss), refreshed ? " updated" : "");
         reporter.update(radio.cab, now, &radio.decoder);
-        report(radio.decoder);
+        if (fleet.count > 1 && installed[fleet.selected])
+            std::printf("RR SIM inhibited=%d trip=%d demand=%d speed=%d\n",
+                        radio.decoder.inhibited(), radio.decoder.tripped(), radio.decoder.demand(), radio.decoder.motor());
+        else
+            report(radio.decoder);
         report(radio.cab);
         std::printf("RR CONTROL %llu %s %s %s %d\n",
                     static_cast<unsigned long long>(control.revision), control.owner.c_str(),

@@ -13,7 +13,7 @@ function error(message) {
   $("error").textContent = message;
   $("error").hidden = !message;
 }
-function draw(history) {
+function draw(history, speeds) {
   const canvas = $("plot");
   const w = canvas.clientWidth,
     h = canvas.clientHeight,
@@ -59,6 +59,13 @@ function draw(history) {
     c.fillStyle = "#ffad6b";
     c.fill();
     prior = [age, demand, boot];
+  }
+  if (speeds) {
+    c.lineWidth = 2;
+    for (let i = 1; i < speeds.length; i++) {
+      const [a, v] = speeds[i - 1], [b, u] = speeds[i];
+      if (a - b < .6) line(x(a), y(v), x(b), y(u), "#65e2cf");
+    }
   }
 }
 const radioHints = {
@@ -145,7 +152,8 @@ function menuScreen(s, active) {
     titles.forEach((title, i) => row(title, "›", cursor === i));
   } else if (page === 2 && s.fleet) {
     const {slot, count, blocked} = s.fleet;
-    const action = blocked ? "Use local stop" : active ? (s.cab.demand ? "Zero first" : "Release") :
+    const action = blocked ? "Use local stop" :
+      active ? (s.cab.demand ? "Zero first" : s.decoder.speed ? "Braking" : "Release") :
       s.fleet.unavailable ? "Unavailable" : s.cab?.offer ? "Claim" : s.decoder?.inhibited ? "Selected" : "Stop first";
     const other = blocked || active || s.cab?.offer || !s.decoder?.inhibited ? "Locked" : "Choose";
     for (let i = 0; i < count; ++i)
@@ -173,7 +181,7 @@ function menuScreen(s, active) {
   } else {
     [25, 50, 100].forEach((n, i) => row(n / 10 + "%", step === n ? "Set" : "", cursor === i));
   }
-  row($("lcdMode").textContent, "DEC " + $("lcdActual").textContent);
+  row($("lcdMode").textContent, (s.fleet?.performance ? "SIM " : "DEC ") + $("lcdActual").textContent);
   display.replaceChildren(...rows);
 }
 function panel(s, active) {
@@ -191,7 +199,7 @@ function panel(s, active) {
   if (perf) {
     $("rosterSync").textContent = s.fleet.unavailable ? "Claims paused · " + s.fleet.sync : s.fleet.sync ?? "";
     $("rosterName").textContent = [s.fleet.names[s.fleet.slot], s.fleet.model].filter(Boolean).join(" · ");
-    $("rosterPerf").textContent = "Layout settings · Max " + perf.maximum + "% · Accel " +
+    $("rosterPerf").textContent = "Max " + perf.maximum + "% · Accel " +
       perf.acceleration + "%/s · Brake " + perf.braking + "%/s · Momentum " + (perf.momentum ? "on" : "off");
   }
   const browsing = !!s.menu?.page;
@@ -212,7 +220,8 @@ function panel(s, active) {
   const confirmed = c?.state === "accepted" && s.decoder && !s.decoder.inhibited;
   const magnitude = confirmed ? Math.abs(c.demand) : 0;
   $("lcdDemand").textContent = confirmed ? pct(c.demand) : "—";
-  $("lcdActual").textContent = pct(s.sample?.demand);
+  $("lcdSource").textContent = perf ? "SIM SPEED" : "DECODER";
+  $("lcdActual").textContent = pct(perf ? s.decoder?.speed : s.sample?.demand);
   $("lcdMode").textContent = s.decoder?.trip ? "TRIPPED" : s.control?.owner === "web" ?
     "WEB OWNER" : c?.offer ? "OFFER" : s.decoder?.inhibited && c?.state === "accepted" ? "INHIBITED" : (c?.state ?? "offline").toUpperCase();
   $("lcdDir").textContent = reverse ? "REV" : "FWD";
@@ -220,6 +229,9 @@ function panel(s, active) {
   if (!drag) dialAngle(magnitude);
   for (const id of ["forward","reverse","less","more","dialZero","dialKeep","knob"])
     $(id).disabled = !active || version == null || pendingTurn != null;
+  if (perf && active && !c.demand && s.decoder.speed && (s.decoder.speed < 0) !== reverse) {
+    $("more").disabled = $("knob").disabled = true;
+  }
   if (browsing) {
     menuScreen(s, active);
     $("forward").disabled = $("reverse").disabled = true;
@@ -280,7 +292,7 @@ $("knob").onpointermove = e => {
     $("dialNote").textContent = "Scroll " + drag.steps + " · Release to apply";
     return;
   }
-  const target = Math.max(0, Math.min(1000, drag.start + drag.steps * (current.menu?.step ?? 25)));
+  const target = Math.max(0, Math.min((current.fleet?.performance?.maximum ?? 100) * 10, drag.start + drag.steps * (current.menu?.step ?? 25)));
   dialAngle(target);
   $("dialNote").textContent = "Release to request " + pct(reverse ? -target : target);
 };
@@ -307,6 +319,9 @@ function render(s) {
     reverse = false;
     setTarget(0);
   }
+  const max = s.fleet?.performance?.maximum ?? 100;
+  $("range").min = -max;
+  $("range").max = max;
   current = s;
   panel(s,active);
   $("clock").textContent = new Date().toTimeString().slice(0, 8);
@@ -318,6 +333,8 @@ function render(s) {
       ? s.simulated ? "Storage failure. Restart the simulator to recover." : "Storage failure. Inspect device storage before restarting."
       : s.fleet?.blocked
       ? "Release unconfirmed. Use Local stop on this decoder before switching."
+      : active && !c.demand && d.speed
+      ? "Braking. Wait for simulated standstill before reversing or releasing control."
       : !d || !c
       ? "Waiting for the decoder and throttle consoles."
       : d.trip
@@ -402,14 +419,17 @@ function render(s) {
   });
   $("functionNote").textContent = mask == null ? "Function state unknown" :
     s.profile ? "Reported by decoder · Locomotive profile" : "Reported by decoder · Whistle pulses for 1 s";
-  $("apply").disabled = $("keep").disabled = !active;
+  $("keep").disabled = !active;
+  $("apply").disabled = !active || unsafeReverse(s);
   $("localStop").disabled = $("trip").disabled = !d;
   $("stop").disabled = !c;
   $("trip").textContent = d?.trip ? "Clear fault" : "Trip fault";
   $("link").disabled = !d || !c;
   $("radio").hidden = !s.simulated;
   if ($("link").value !== s.link) $("link").value = s.link;
-  draw(s.history);
+  $("speedLegend").hidden = !s.speeds;
+  $("simSpeed").textContent = pct(d?.speed);
+  draw(s.history, s.speeds);
   const signature = JSON.stringify(s.events);
   if (signature !== previousLog) {
     previousLog = signature;
@@ -475,8 +495,13 @@ document.querySelectorAll("[data-send]").forEach(
       send(...b.dataset.send.split(" "));
     }),
 );
-$("range").oninput = (e) => setTarget(e.target.value);
-$("neutral").onclick = () => setTarget(0);
+function unsafeReverse(s) {
+  if (!s.fleet?.performance) return false;
+  const target = Number($("range").value);
+  return target * s.cab?.demand < 0 || target * s.decoder?.speed < 0;
+}
+$("range").oninput = (e) => { setTarget(e.target.value); render(current); };
+$("neutral").onclick = () => { setTarget(0); render(current); };
 $("apply").onclick = () =>
   send("cab", "drive " + Number($("range").value) * 10);
 $("trip").onclick = () =>

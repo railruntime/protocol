@@ -49,7 +49,7 @@ struct Link {
     }
 
     void press(throttle::Inputs event, Tick now, unsigned step = 25) {
-        if (auto m = cab.press(event, now, step)) deliver(bench.packet(m, true), now);
+        if (auto m = cab.press(event, now, step, decoder.limit())) deliver(bench.packet(m, true), now);
     }
 
     void send(std::string_view line, Tick now) {

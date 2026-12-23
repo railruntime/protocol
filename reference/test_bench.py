@@ -271,7 +271,7 @@ class Desktop(unittest.TestCase):
             Bench(False, fleet=2)
         with self.assertRaises(ValueError):
             Bench(True, web_control=True, fleet=2)
-        roster = [dict(name=f"RR {i}", model="GP7", performance=dict(maximum=50 + i),
+        roster = [dict(name=f"RR {i}", model="GP7", performance=dict(maximum=50 + i, acceleration=10, braking=20, momentum=i == 1),
                        profile=[dict(label=f"Lamp {i}", enabled=j == 0, output=i + 1, pulse=False)
                                 for j in range(8)]) for i in range(3)]
         b = Bench(True, roster=roster)
@@ -342,6 +342,14 @@ class Desktop(unittest.TestCase):
             self.assertEqual(second["fleet"]["performance"]["maximum"], 51)
             send("cab", "fn 0 1")
             wait(lambda s: s["sample"] and s["sample"]["levels"][:2] == [0, 100])
+            with self.assertRaises(ValueError):
+                send("cab", "drive 520")
+            send("cab", "drive 510")
+            ramp = wait(lambda s: 0 < s["decoder"]["speed"] < 510)
+            self.assertEqual(ramp["decoder"]["demand"], 510)
+            self.assertTrue(ramp["speeds"])
+            send("cab", "drive 0")
+            wait(lambda s: s["decoder"]["speed"] == s["cab"]["demand"] == 0)
             send("link", "replies")
             wait(lambda s: s["link"] == "replies")
             key()

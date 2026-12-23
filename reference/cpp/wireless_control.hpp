@@ -3,6 +3,7 @@
 #include "control.hpp"
 #include "handheld.hpp"
 #include "pairing.hpp"
+#include "performance.hpp"
 
 namespace railruntime::wireless {
 using pairing::Record;
@@ -39,7 +40,7 @@ Outbound open(const Record& r, Mac& mac, const pairing::Address& source, const F
     return m;
 }
 
-// No physical outputs or momentum. Zero is instantaneous simulated standstill.
+// Direct response by default. Roster simulations can opt into momentum.
 class SimulatedDecoder {
 public:
     SimulatedDecoder(const Record& r, Tick boot)
@@ -54,13 +55,13 @@ public:
         advance(now);
         if (sequence_ == UINT64_MAX) return {};
         sample_.body = wire::Telemetry{++sequence_, decoder_.session(), decoder_.demand(),
-            motor_ ? wire::Motion::moving : wire::Motion::stationary, decoder_.tripped(), decoder_.functions()};
+            motor() ? wire::Motion::moving : wire::Motion::stationary, decoder_.tripped(), decoder_.functions()};
         return sample_;
     }
 
     void advance(Tick now) {
         decoder_.advance(now);
-        motor_ = decoder_.demand();
+        motion_.advance(now, decoder_.demand(), decoder_.inhibited());
     }
 
     Outbound input(std::string_view line, Tick now) {
@@ -79,7 +80,7 @@ public:
         advance(now);
         const auto m = open(r, mac, source, f);
         if (!m) return {};
-        const auto motion = motor_ ? wire::Motion::moving : wire::Motion::stationary;
+        const auto motion = motor() ? wire::Motion::moving : wire::Motion::stationary;
         auto reply = decoder_.receive(*m, peer_, now, motion);
         advance(now);
         return reply;
@@ -92,7 +93,12 @@ public:
 
     control::Levels levels() const { return decoder_.levels(); }
     std::uint8_t outputs() const { return decoder_.outputs(); }
-    int motor() const { return motor_; }
+    bool performance(simulation::Performance settings) {
+        return inhibited() && motion_.configure(settings);
+    }
+    int limit() const { return motion_.limit(); }
+    int demand() const { return decoder_.demand(); }
+    int motor() const { return motion_.speed(); }
     bool inhibited() const { return decoder_.inhibited(); }
     bool tripped() const { return decoder_.tripped(); }
 private:
@@ -100,7 +106,7 @@ private:
     control::Peer peer_;
     wire::Message sample_{};
     Tick sequence_{};
-    int motor_{};
+    simulation::Motion motion_;
 };
 
 class Cab {
@@ -157,7 +163,7 @@ public:
 
     // A host button event represents one press and release. The radio cab
     // retains the session, offer and request counter across panel samples.
-    Outbound press(throttle::Inputs inputs, Tick now, unsigned step = 25) {
+    Outbound press(throttle::Inputs inputs, Tick now, unsigned step = 25, int limit = 1000) {
         advance(now);
         if (!can_send(inputs.stop)) return {};
         struct VirtualBoard final : throttle::Board {
@@ -167,7 +173,7 @@ public:
             void render(const throttle::Screen&) noexcept override {}
         } board;
         board.event = inputs;
-        throttle::Panel panel{board, *throttle_, step};
+        throttle::Panel panel{board, *throttle_, step, limit};
         auto packet = panel.poll(now, offer_, peer_);
         if (inputs.stop || inputs.claim) offer_.reset();
         serial_ = throttle_->last_request_id();

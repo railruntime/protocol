@@ -24,7 +24,7 @@ The launcher builds a temporary host process using the actual C++ cab, decoder, 
 In host simulation select **Handheld** in the Throttle header. Choose **Offer control** and **Claim**. The slider and handheld share a cab and ownership. Switching the view issues no command. USB consoles retain the slider interface.
 
 - Drag the dial up or down and release to send one relative adjustment. Each detent defaults to 2.5 percentage points. The plus and minus buttons and arrow keys on the focused dial step once. **Zero** and the Home key request zero immediately.
-- Select **FWD** or **REV**. Switching direction under demand first requests zero. Wait for acknowledgement, then turn again to move. The simulated decoder checks standstill independently.
+- Select **FWD** or **REV**. Switching direction under demand first requests zero. Wait for acknowledged zero and simulated standstill, then turn again to move. The simulated decoder checks standstill independently.
 - **ACK** is acknowledged demand. **DECODER** is the latest fresh telemetry. A dash means unknown. Function lamps use decoder reports and follow the synchronized profile when available.
 - Use **Keep alive** for manual supervision. Dial previews and display refreshes never renew control. **Emergency stop** requests a radio stop even when another controller owns the cab. If the radio fails, use **Local stop** in the decoder console.
 
@@ -47,9 +47,19 @@ In RailRuntime Server open **Devices → Handheld**, select two to four in-servi
 python3 -B reference/bench/app.py --roster /path/to/handheld.json
 ```
 
-The file replaces the numeric `--fleet` option. The simulator assigns one synthetic pairing to each entry. The cab shows the reporting mark, road number and classification. Each decoder starts with its own function labels, enabled slots, pulse timing, output routing and effects. Restarting the simulator keeps these settings. Layout maximum speed, acceleration, braking and momentum are displayed for reference only. The bench still sends direct demand.
+The file replaces the numeric `--fleet` option. The simulator assigns one synthetic pairing to each entry. The cab shows the reporting mark, road number and classification. Each decoder starts with its own function labels, enabled slots, pulse timing, output routing and effects. Restarting the simulator keeps these settings. The speed model uses the same saved performance settings as the layout throttle.
 
 The versioned `railruntime.handheld.v1` JSON document contains a `locomotives` array with unique equipment IDs. No pairing secrets, motion authority or active functions are transferred. By default there is no ongoing server connection. Download again after changes or enable refresh below.
+
+### Simulated speed and momentum
+
+In roster mode the slider and dial stop at the selected locomotive’s maximum in either direction. The simulated decoder independently caps speed. With momentum enabled, acceleration and braking are percentage points of full speed per second. For example, with a 40% maximum, 10%/s acceleration and 20%/s braking, reaching full permitted speed takes four seconds and braking to zero takes two. Turning momentum off makes ordinary speed changes immediate.
+
+The orange trace is authenticated logical demand. The teal trace and **SIM SPEED** show the local [motion model](../cpp/performance.hpp), sampled separately from radio telemetry. Local speed remains visible during radio loss. Reported motion is the last radio observation and can lag. Neither trace measures physical movement. Trace exports include the local speed history under `speeds`.
+
+- Request **Zero** for normal braking. Wait for zero speed before reversing or releasing the locomotive. Selecting the opposite direction under demand requests zero first. A fresh input is needed after standstill.
+- Local stop, a delivered emergency stop, a fault trip or watchdog expiry immediately clears simulated speed. Braking and display updates never extend the watchdog. A radio stop can still be lost.
+- Profiles load at startup and after a confirmed roster refresh. Numeric fleets, single monitoring benches and USB simulations keep direct response by default.
 
 ### Automatic roster refresh
 
@@ -73,7 +83,7 @@ This option is for standalone host simulation. It reads roster settings only. A 
 
 Run `python3 -B reference/bench/app.py --fleet 3` from the protocol checkout. Choose two to four synthetic pairings. The handheld, slider, decoder console and radio fault controls all follow the selected locomotive shown in the cab header.
 
-1. While driving, press **Zero** and wait for acknowledged zero. Open **Menu → Locomotive** and press **Select** on **Release**. The simulator checks both acknowledged demand and simulated motor demand before requesting Stop.
+1. While driving, press **Zero** and wait for acknowledged zero and simulated standstill. Open **Menu → Locomotive** and press **Select** on **Release**. The simulator checks both acknowledged demand and simulated motor demand before requesting Stop.
 2. Wait for **Selected**. A lost release command or reply locks switching and new offers until **Local stop**. Restore the link as needed. An outstanding offer also locks switching until it expires or is stopped locally.
 3. Highlight another row marked **Choose** and press **Select**. This changes the paired target without claiming it. Check the cab header, press **Offer control**, wait for **Claim** and press the dial. Each new session starts at zero.
 

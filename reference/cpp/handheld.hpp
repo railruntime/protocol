@@ -33,8 +33,9 @@ protected:
 
 class Panel {
 public:
-    Panel(Board& board, control::Throttle& cab, unsigned step = 25) noexcept
-        : board_(board), cab_(cab), step_(step <= 1000 ? static_cast<int>(step) : 0) {}
+    Panel(Board& board, control::Throttle& cab, unsigned step = 25, int limit = 1000) noexcept
+        : board_(board), cab_(cab), step_(step <= 1000 ? static_cast<int>(step) : 0),
+          limit_(std::clamp(limit, 0, 1000)) {}
 
     // Only pass offers from an authenticated transport. Polling is never
     // permission to claim, restore a target or renew a session automatically.
@@ -68,7 +69,7 @@ private:
         if (last && (last < 0) != in.reverse) return cab_.drive(0, now);
         if (in.detents && step_) {
             const int magnitude = last < 0 ? -last : last;
-            const int next = std::clamp(magnitude + in.detents * step_, 0, 1000);
+            const int next = std::clamp(magnitude + in.detents * step_, 0, limit_);
             if (next != magnitude) return cab_.drive(in.reverse ? -next : next, now);
             return {};
         }
@@ -80,7 +81,7 @@ private:
 
     Board& board_;
     control::Throttle& cab_;
-    int step_;
+    int step_, limit_;
     bool held_{};
 };
 

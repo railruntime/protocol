@@ -41,6 +41,11 @@ struct Ownership {
     void turn(Link& radio, Tick version, int detents, bool reverse, Tick now) {
         if (menu.page != throttle::Menu::drive || version != revision || owner != "handheld" || radio.decoder.inhibited() ||
             radio.cab.display() != Display::accepted || detents < -40 || detents > 40) return;
+        if (!radio.cab.acknowledged() && radio.decoder.motor() &&
+            (radio.decoder.motor() < 0) != reverse) {
+            ++revision;
+            return;
+        }
         throttle::Inputs event{};
         event.detents = static_cast<std::int16_t>(detents);
         event.reverse = reverse;

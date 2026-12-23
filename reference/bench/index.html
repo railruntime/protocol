@@ -60,7 +60,7 @@
               <label>Reported demand</label><strong id="demand">—</strong>
             </div>
             <div>
-              <label>Simulated motion</label
+              <label>Reported motion</label
               ><strong id="motion">Unknown</strong>
             </div>
             <div><label>Sample age</label><strong id="age">—</strong></div>
@@ -70,6 +70,9 @@
               id="plot"
               aria-label="Authenticated decoder demand over the last thirty seconds"
             ></canvas>
+          </div>
+          <div id="speedLegend" class="plotfooter mono" hidden>
+            <span>Reported demand</span><span>Local sim speed <b id="simSpeed">—</b></span>
           </div>
           <div class="plotfooter mono">
             <span>Boot <b id="boot">—</b></span
@@ -103,7 +106,7 @@
                 <div class="readout"><b id="lcdMode">OFFLINE</b><span id="lcdDir">FWD</span></div>
                 <div class="readout"><strong id="lcdDemand">—</strong><span>ACK</span></div>
                 <div id="lcdBar"></div>
-                <div class="readout"><span>DECODER</span><b id="lcdActual">—</b></div>
+                <div class="readout"><span id="lcdSource">DECODER</span><b id="lcdActual">—</b></div>
                 </div>
               </div>
               <div class="panelKeys menuKeys">

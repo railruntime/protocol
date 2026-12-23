@@ -21,7 +21,7 @@ import webbrowser
 
 ROOT = Path(__file__).resolve().parent
 PATTERNS = {
-    "decoder": r"RR SIM inhibited=([01]) trip=([01]) demand=(-?\d{1,4})",
+    "decoder": r"RR SIM inhibited=([01]) trip=([01]) demand=(-?\d{1,4})(?: speed=(-?\d{1,4}))?",
     "cab": r"RR CAB (accepted|inhibited|stale|uncertain|rejected) offer=([01]) acknowledged=(-?\d{1,4})",
     "sample": r"RR TEL boot=(\d{1,20}) seq=(\d{1,20}) session=(\d{1,20}) demand=(-?\d{1,4}) motion=([012]) trip=([01])(?: functions=([0-9]{1,3})(?: levels=([0-9]{24}))?)?",
 }
@@ -197,6 +197,7 @@ class Bench:
         self.writes = threading.Lock()
         self.events = deque(maxlen=100)
         self.samples = deque(maxlen=60)
+        self.speeds = deque(maxlen=600)
         self.latest = {}
         self.watermark = (0, 0)
         self.ports = {}
@@ -274,6 +275,7 @@ class Bench:
                     if not self.selection or generation != self.selection["generation"]:
                         self.latest.clear()
                         self.samples.clear()
+                        self.speeds.clear()
                         self.watermark = (0, 0)
                         self.control = self.menu = None
                         self.diagnostics = {"decoder": {}, "cab": {}}
@@ -332,6 +334,10 @@ class Bench:
                 fields = match.groups()
                 if key == "decoder":
                     data = dict(inhibited=fields[0] == "1", trip=fields[1] == "1", demand=int(fields[2]))
+                    if fields[3] is not None:
+                        if source != "host" or not self.roster or abs(int(fields[3])) > 1000:
+                            return
+                        data["speed"] = int(fields[3])
                 elif key == "cab":
                     data = dict(state=fields[0], offer=fields[1] == "1", demand=int(fields[2]))
                 else:
@@ -349,6 +355,8 @@ class Bench:
                             data["levels"] = levels
                 if abs(data["demand"]) > 1000:
                     return
+                if "speed" in data:
+                    self.speeds.append((now, data["speed"]))
                 previous = self.latest.get(key, (0, None))[1]
                 if key == "sample":
                     order = (int(data["boot"]), int(data["seq"]))
@@ -358,7 +366,7 @@ class Bench:
                     self.samples.append((now, data["demand"], data["boot"]))
                     if not previous or previous["boot"] != data["boot"]:
                         self.event("cab", "Verified telemetry · boot " + data["boot"])
-                elif previous != data:
+                elif not previous or any(previous.get(k) != v for k, v in data.items() if k != "speed"):
                     percent = f"{data['demand'] / 10:g}%"
                     if key == "decoder":
                         label = "Fault tripped" if data["trip"] else (
@@ -390,6 +398,7 @@ class Bench:
                 if self.sync:
                     result["fleet"].update(sync=self.sync.status, unavailable=self.sync.blocked)
                 if self.roster:
+                    result["speeds"] = [[round(now - t, 2), speed] for t, speed in self.speeds if now - t <= 30]
                     result["fleet"]["names"] = [e["name"] for e in self.roster]
                     entry = self.roster[self.selection["slot"]]
                     result["fleet"].update(model=entry["model"], performance=entry["performance"])
@@ -520,6 +529,10 @@ class Bench:
                         raise ValueError
                     if not self.selection or generation != self.selection["generation"]:
                         raise ValueError
+                    if self.roster and command.startswith("drive "):
+                        limit = self.roster[self.selection["slot"]]["performance"]["maximum"] * 10
+                        if abs(int(command[6:])) > limit:
+                            raise ValueError
                     prefix = str(self.selection["generation"]) + " " + prefix
                 line = (prefix + command + "\n").encode("ascii")
                 if target == "cab" and command.startswith("fn ") and self.profile:
@@ -546,8 +559,14 @@ class Bench:
                 if source == "host" or source == ("cab" if key == "sample" else key):
                     self.latest.pop(key, None)
 
+    @classmethod
+    def roster_args(cls, entry):
+        p = entry["performance"]
+        return (cls.profile_args(entry["profile"]) +
+                f' {p["maximum"]} {p["acceleration"]} {p["braking"]} {int(p["momentum"])}')
+
     def refresh(self, entries):
-        profiles = " ".join(self.profile_args(e["profile"]) for e in entries)
+        profiles = " ".join(self.roster_args(e) for e in entries)
         with self.writes:
             with self.lock:
                 if not self.selection or not self.control or self.pending_roster:
@@ -596,7 +615,7 @@ class Bench:
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-I", cpp,
                             ROOT / "simulator.cpp", cpp / "wire.cpp", cpp / "control.cpp",
                             "-lcrypto", "-o", exe], check=True)
-            profiles = [self.profile_args(e["profile"]) for e in self.roster or []]
+            profiles = [self.roster_args(e) for e in self.roster or []]
             child = stack.enter_context(subprocess.Popen([exe, str(self.fleet), *profiles], stdin=subprocess.PIPE,
                                                         stdout=subprocess.PIPE, bufsize=0))
             stack.callback(shutdown)

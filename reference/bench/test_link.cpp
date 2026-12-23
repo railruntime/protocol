@@ -274,7 +274,70 @@ static void menu_navigation() {
     assert(c.menu.page == Menu::drive);
 }
 
+static void performance() {
+    using railruntime::simulation::Performance;
+    for (int sign : {-1, 1}) {
+        Link l;
+        assert(!l.decoder.performance({0, 10, 20, true}));
+        assert(!l.decoder.performance({40, 101, 20, true}));
+        assert(l.decoder.performance({40, 10, 20, true}));
+        l.local("offer", 0);
+        l.send("claim", 10);
+        assert(!l.decoder.performance(Performance{}));
+        l.send(sign > 0 ? "drive 900" : "drive -900", 20);
+        assert(!l.decoder.motor());
+        for (Tick t = 21; t <= 1020; ++t) l.advance(t);
+        assert(l.decoder.motor() == sign * 100);
+        l.advance(4020);
+        assert(l.decoder.motor() == sign * 400);
+        l.send(sign > 0 ? "drive 100" : "drive -100", 4020);
+        l.advance(5020);
+        assert(l.decoder.motor() == sign * 200);
+        l.send("drive 0", 5020);
+        l.notify(l.decoder.sample(5020), 5020);
+        const auto* sample = l.cab.telemetry(5020);
+        assert(sample && !sample->demand && sample->motion == railruntime::wire::Motion::moving);
+        l.advance(6019);
+        assert(l.decoder.motor() != 0);
+        l.advance(6020);
+        assert(l.decoder.motor() == 0 && !l.decoder.inhibited());
+        l.send(sign > 0 ? "drive -100" : "drive 100", 6030);
+        l.advance(6530);
+        assert(l.decoder.motor() == -sign * 50);
+        l.send("stop", 6531);
+        stopped(l);
+    }
+    for (auto action : {"trip", "stop", "watchdog", "reverse"}) {
+        Link l;
+        assert(l.decoder.performance({50, 10, 1, true}));
+        l.local("offer", 0);
+        l.send("claim", 10);
+        l.send("drive 500", 20);
+        l.send("drive 0", 1020);
+        assert(l.decoder.motor() == 100);
+        if (std::string_view(action) == "watchdog") {
+            l.advance(20 + window - 1);
+            assert(l.decoder.motor() > 0);
+            l.advance(20 + window);
+            assert(l.engineStats.watchdog == 1);
+        } else if (std::string_view(action) == "reverse") {
+            l.send("drive -100", 1021);
+        } else l.local(action, 1021);
+        stopped(l);
+    }
+    Link l;
+    railruntime::simulation::Ownership c;
+    assert(l.decoder.performance({37, 10, 20, false}));
+    c.offer(l, "handheld", 0);
+    c.command(l, "handheld", "claim", 1);
+    c.turn(l, c.revision, 40, false, 2);
+    assert(l.decoder.motor() == 370 && l.cab.acknowledged() == 370);
+    c.turn(l, c.revision, -40, false, 3);
+    assert(l.decoder.motor() == 0);
+}
+
 int main() {
+    performance();
     menu_navigation();
     handheld();
     lighting();

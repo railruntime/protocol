@@ -542,3 +542,6 @@ footer span:last-child {
 #menuDisplay .readout:last-child { margin-top: auto; border-top: 1px solid #386469; }
 #rosterInfo { margin-bottom: 12px; overflow-wrap: anywhere; }
 #rosterPerf, #rosterSync { font-size: 12px; line-height: 1.5; }
+#speedLegend[hidden] { display: none; }
+#speedLegend span:first-child { color: #ffad6b; }
+#speedLegend span:last-child { color: #65e2cf; }
