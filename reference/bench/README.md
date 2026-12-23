@@ -32,12 +32,24 @@ In host simulation select **Handheld** in the Throttle header. Choose **Offer co
 
 Press **Menu** or tap the dial. Turn the dial or use − and + to highlight a row. Press the dial or **Select** to choose it. **Back** goes up one level and **Drive** exits. On a focused dial use the arrows, Enter and Escape.
 
-- **Locomotive** shows the single paired decoder. After **Offer control**, wait for OFFER and select the decoder to claim. There is no scanning or switching peers.
+- **Locomotive** shows one paired decoder by default. After **Offer control**, wait for OFFER and select the decoder to claim. Use fleet mode below to practice switching.
 - **Functions** scrolls through F0–F7 in two banks. Select to toggle or trigger a pulse. Disabled slots and unknown telemetry cannot trigger a function.
 - **Device status** shows the simulated link and telemetry on one page and decoder counters on the next.
 - **Speed step** sets 2.5%, 5% or 10% per detent until simulator restart. Back cancels an unconfirmed change.
 
 Opening a menu leaves demand unchanged. Navigation never renews supervision. Zero, manual keepalive and emergency stop remain available during navigation under the usual control rules. Wait for each selection to appear before continuing. The [C++ menu](../cpp/menu.hpp) uses a screen revision alongside the control revision to reject stale input. These messages stay on the host.
+
+### Switch simulated locomotives
+
+Run `python3 -B reference/bench/app.py --fleet 3` from the protocol checkout. Choose two to four synthetic pairings. The handheld, slider, decoder console and radio fault controls all follow the selected locomotive shown in the cab header.
+
+1. While driving, press **Zero** and wait for acknowledged zero. Open **Menu → Locomotive** and press **Select** on **Release**. The simulator checks both acknowledged demand and simulated motor demand before requesting Stop.
+2. Wait for **Selected**. A lost release command or reply locks switching and new offers until **Local stop**. Restore the link as needed. An outstanding offer also locks switching until it expires or is stopped locally.
+3. Highlight another row marked **Choose** and press **Select**. This changes the paired target without claiming it. Check the cab header, press **Offer control**, wait for **Claim** and press the dial. Each new session starts at zero.
+
+The [fleet model](fleet.hpp) keeps independent pairing records, decoder state, radio faults and counters in memory. The dial step belongs to the handheld. Changing targets clears the displayed telemetry history and slider target. A selection number accompanies commands so delayed requests cannot operate a newly selected target. Restarting the simulator restarts the entire fleet.
+
+Fleet mode is standalone. USB and keyed server monitoring retain one decoder per bench so switching cannot publish another locomotive’s data under the same server identity. This exercise uses preconfigured peers. Discovery, persistent multi-peer storage and physical switching remain open.
 
 The [shared C++ panel](../cpp/handheld.hpp) handles dial events, claim, function buttons, manual renewal and stop. The host adapter turns clicks into momentary presses. Each turn carries the observed control revision. A stale gesture, unconfirmed session or different owner cannot adjust demand. The OLED-style display reads cab state after simulated radio delivery. This does not test physical encoder bounce, screen timing or motor behavior.
 

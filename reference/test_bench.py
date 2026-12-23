@@ -183,6 +183,81 @@ class Desktop(unittest.TestCase):
         b.parse("decoder", "RR BOOT decoder 1")
         self.assertEqual(b.snapshot()["diagnostics"]["decoder"], {"cause": "Power on"})
 
+    def test_fleet(self):
+        with self.assertRaises(ValueError):
+            Bench(False, fleet=2)
+        with self.assertRaises(ValueError):
+            Bench(True, web_control=True, fleet=2)
+        b = Bench(True, fleet=3)
+
+        def wait(check):
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                s = b.snapshot()
+                if s.get("menu") and check(s):
+                    return s
+                time.sleep(.02)
+            self.fail(str(b.snapshot()))
+
+        def send(target, command):
+            b.write(target, command, generation=b.snapshot()["fleet"]["generation"])
+
+        def key(action="select", delta=0):
+            s = b.snapshot()
+            rev = s["menu"]["revision"]
+            send("cab", f'menu {s["panelRevision"]} {rev} {action} {delta}')
+            return wait(lambda s: s["menu"]["revision"] > rev)
+
+        def claim():
+            send("decoder", "offer")
+            wait(lambda s: s["cab"]["offer"])
+            self.assertEqual(key()["cab"]["state"], "accepted")
+
+        with ExitStack() as stack:
+            b.start(stack, None, None)
+            first = wait(lambda s: True)["fleet"]["generation"]
+            key()
+            key()
+            claim()
+            send("cab", "drive 300")
+            wait(lambda s: s["cab"]["demand"] == 300)
+            key()
+            key()
+            self.assertEqual(key()["decoder"]["demand"], 300)
+            key("scroll", 1)
+            self.assertEqual(key()["fleet"]["slot"], 0)
+            send("cab", "drive 0")
+            wait(lambda s: s["cab"]["demand"] == 0)
+            key("scroll", -1)
+            self.assertTrue(key()["decoder"]["inhibited"])
+            key("scroll", 1)
+            second = key()
+            self.assertEqual(second["fleet"]["slot"], 1)
+            self.assertIsNone(second["sample"])
+            self.assertFalse(second["cab"]["offer"])
+            with self.assertRaises(ValueError):
+                b.write("cab", "drive 100", generation=first)
+            claim()
+            send("link", "replies")
+            wait(lambda s: s["link"] == "replies")
+            key()
+            key()
+            self.assertTrue(key()["fleet"]["blocked"])
+            send("decoder", "offer")
+            self.assertFalse(key("scroll", 0)["cab"]["offer"])
+            key("scroll", -1)
+            self.assertEqual(key()["fleet"]["slot"], 1)
+            send("decoder", "stop")
+            wait(lambda s: not s["fleet"]["blocked"])
+            key()
+            key()
+            key("scroll", -1)
+            home = key()
+            self.assertEqual(home["fleet"]["slot"], 0)
+            self.assertEqual(home["link"], "on")
+            self.assertTrue(home["decoder"]["inhibited"])
+            claim()
+
     def test_real_simulator(self):
         b = Bench(True)
 

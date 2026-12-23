@@ -13,6 +13,7 @@ Run `python3 -B reference/pair.py rehearse` to practice pairing, checking identi
 Run `python3 -B reference/bench/app.py` to test a simulated locomotive from your browser. Use Python 3.10+, a C++17 compiler and OpenSSL development files. The [bench guide](reference/bench/README.md) covers selective command, reply and telemetry loss, trace export and connecting two serial consoles.
 
 Select [Handheld](reference/bench/README.md#virtual-handheld) to exercise the virtual rotary encoder, on-screen menus, direction switch, function keys and stop button.
+Use `python3 -B reference/bench/app.py --fleet 3` to [release and switch simulated locomotives](reference/bench/README.md#switch-simulated-locomotives) on one standalone handheld.
 
 Use [device diagnostics](reference/bench/README.md#device-diagnostics) to review reset causes, watchdog stops, frame counters and storage failures.
 

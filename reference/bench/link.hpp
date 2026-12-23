@@ -11,7 +11,7 @@ struct Link {
     SimulatedDecoder decoder;
     Cab cab;
     Diagnostics engineStats{}, cabStats{};
-    explicit Link(std::uint32_t epoch = 1) : decoder(bench.d, epoch), cab(bench.t, epoch) {}
+    explicit Link(std::uint32_t epoch = 1, unsigned slot = 0) : bench(slot), decoder(bench.d, epoch), cab(bench.t, epoch) {}
     enum class Loss { none, all, commands, replies, telemetry };
     Loss loss = Loss::none;
 

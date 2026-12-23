@@ -30,7 +30,11 @@ COMMANDS = {"bench": {"restart", "storage"}, "decoder": {"offer", "stop", "trip"
 
 
 class Bench:
-    def __init__(self, simulated, web_control=False):
+    def __init__(self, simulated, web_control=False, fleet=1):
+        if fleet not in range(1, 5) or (fleet > 1 and (not simulated or web_control)):
+            raise ValueError
+        self.fleet = fleet
+        self.selection = None
         self.web_control = simulated and web_control
         self.control = None
         self.menu = None
@@ -104,6 +108,20 @@ class Bench:
                     self.control = None
                     self.menu = None
                     self.pending_profile = None
+                fleet = re.fullmatch(r"RR FLEET (\d+) ([0-3]) ([01]) ([0-4])", line)
+                if fleet and self.fleet > 1:
+                    generation, slot, blocked, loss = map(int, fleet.groups())
+                    if not self.selection or generation != self.selection["generation"]:
+                        self.latest.clear()
+                        self.samples.clear()
+                        self.watermark = (0, 0)
+                        self.control = self.menu = None
+                        self.diagnostics = {"decoder": {}, "cab": {}}
+                        self.event("host", f"Selected locomotive {slot + 1}")
+                    self.selection = dict(generation=generation, slot=slot, count=self.fleet,
+                                          blocked=bool(blocked))
+                    self.link = ("on", "off", "commands", "replies", "telemetry")[loss]
+                    return
                 menu = re.fullmatch(r"RR MENU (\d+) ([0-5]) ([0-7]) (25|50|100)", line)
                 if menu:
                     revision, page, cursor, step = map(int, menu.groups())
@@ -205,6 +223,8 @@ class Bench:
                 result[key] = data if age < (2 if key == "sample" else 4) else None
                 if key == "sample":
                     result["age"] = int(age * 1000) if result[key] else None
+            if self.selection and not signed:
+                result["fleet"] = self.selection.copy()
             if self.control and not signed and result["cab"] and result["decoder"]:
                 result["panelRevision"] = self.control["revision"]
                 result["menu"] = self.menu
@@ -296,7 +316,7 @@ class Bench:
             if self.ports["host"].write(line) != len(line):
                 raise OSError("short write")
 
-    def write(self, target, command, profile_id=""):
+    def write(self, target, command, profile_id="", generation=None):
         if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
             raise ValueError
         if self.web_control and (target, command) in (("decoder", "web"), ("cab", "handoff")):
@@ -316,8 +336,12 @@ class Bench:
         with self.writes:
             port = self.ports["host" if self.simulated else target]
             prefix = target + " " if self.simulated else ""
-            line = (prefix + command + "\n").encode("ascii")
             with self.lock:
+                if self.fleet > 1:
+                    if not self.selection or generation != self.selection["generation"]:
+                        raise ValueError
+                    prefix = str(self.selection["generation"]) + " " + prefix
+                line = (prefix + command + "\n").encode("ascii")
                 if target == "cab" and command.startswith("fn ") and self.profile:
                     if profile_id != self.profile_id or not self.profile[int(command[3])]["enabled"]:
                         raise ValueError
@@ -374,7 +398,7 @@ class Bench:
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-I", cpp,
                             ROOT / "simulator.cpp", cpp / "wire.cpp", cpp / "control.cpp",
                             "-lcrypto", "-o", exe], check=True)
-            child = stack.enter_context(subprocess.Popen([exe], stdin=subprocess.PIPE,
+            child = stack.enter_context(subprocess.Popen([exe, str(self.fleet)], stdin=subprocess.PIPE,
                                                         stdout=subprocess.PIPE, bufsize=0))
             stack.callback(shutdown)
             self.ports["host"] = child.stdin
@@ -463,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 1 <= size <= 256:
                 raise ValueError
             data = json.loads(self.rfile.read(size))
-            self.server.bench.write(data["target"], data["command"], data.get("profileId", ""))
+            self.server.bench.write(data["target"], data["command"], data.get("profileId", ""), data.get("generation"))
         except (KeyError, ValueError, TypeError):
             return self.send_error(400)
         except OSError:
@@ -478,6 +502,8 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--web-control", action="store_true")
+    parser.add_argument("--fleet", type=int, choices=range(1, 5), default=1,
+                        help="number of paired locomotives in a standalone host simulation")
     args = parser.parse_args()
     if bool(args.decoder) != bool(args.throttle) or (args.decoder and args.decoder == args.throttle):
         parser.error("Specify two distinct serial ports or neither.")
@@ -491,9 +517,11 @@ def main():
             parser.error("RAILRUNTIME_BENCH_KEY must contain 64 lowercase hex characters")
         if args.web_control and not key:
             parser.error("--web-control requires a keyed simulator without serial ports")
+        if args.fleet > 1 and (args.decoder or key or args.web_control):
+            parser.error("--fleet requires a standalone host without serial ports or server monitoring")
         server.monitor_key = bytes.fromhex(key)
         server.instance = secrets.token_hex(16)
-        server.bench = Bench(not args.decoder, args.web_control)
+        server.bench = Bench(not args.decoder, args.web_control, args.fleet)
         server.bench.start(stack, args.decoder, args.throttle)
         server.server_activate()
         url = "http://" + server.host

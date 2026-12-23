@@ -143,6 +143,13 @@ function menuScreen(s, active) {
   row(page === 1 ? "MENU" : titles[page - 2].toUpperCase(), counter);
   if (page === 1) {
     titles.forEach((title, i) => row(title, "›", cursor === i));
+  } else if (page === 2 && s.fleet) {
+    const {slot, count, blocked} = s.fleet;
+    const action = blocked ? "Use local stop" : active ? (s.cab.demand ? "Zero first" : "Release") :
+      s.cab?.offer ? "Claim" : s.decoder?.inhibited ? "Selected" : "Stop first";
+    const other = blocked || active || s.cab?.offer || !s.decoder?.inhibited ? "Locked" : "Choose";
+    for (let i = 0; i < count; ++i)
+      row("Loco " + (i + 1), i === slot ? action : other, i === cursor);
   } else if (page === 2) {
     row("Paired decoder", active ? "Yours" : s.cab?.offer && s.control?.offered !== "web" ? "Select to claim" : "Await offer", true);
   } else if (page === 3) {
@@ -171,12 +178,14 @@ function menuScreen(s, active) {
 }
 function panel(s, active) {
   const c = s.cab, version = s.panelRevision;
+  if (s.menu?.page) portable = true;
   $("switchPanel").hidden = !s.simulated;
   $("switchPanel").textContent = portable ? "Slider" : "Handheld";
   $("cabPanel").classList.toggle("portable", portable);
   $("sliderControls").hidden = portable;
   $("handset").hidden = !portable;
-  $("cabTitle").textContent = portable ? "Handheld" : "Throttle";
+  $("cabTitle").textContent = (portable ? "Handheld" : "Throttle") +
+    (s.fleet ? " · Loco " + (s.fleet.slot + 1) : "");
   const browsing = !!s.menu?.page;
   $("switchPanel").disabled = browsing;
   if (!portable) return;
@@ -284,6 +293,12 @@ function render(s) {
   const gate = s.control;
   const active = (!gate || gate.owner === "handheld") && accepted && !d?.trip && !d?.inhibited && !!d;
   if (!active && current?.cab?.state === "accepted") setTarget(0);
+  if (s.fleet && s.fleet.generation !== current?.fleet?.generation) {
+    cancelGesture();
+    pendingTurn = undefined;
+    reverse = false;
+    setTarget(0);
+  }
   current = s;
   panel(s,active);
   $("clock").textContent = new Date().toTimeString().slice(0, 8);
@@ -293,6 +308,8 @@ function render(s) {
   $("hint").textContent =
     s.diagnostics?.decoder.storageError || s.diagnostics?.cab.storageError
       ? s.simulated ? "Storage failure. Restart the simulator to recover." : "Storage failure. Inspect device storage before restarting."
+      : s.fleet?.blocked
+      ? "Release unconfirmed. Use Local stop on this decoder before switching."
       : !d || !c
       ? "Waiting for the decoder and throttle consoles."
       : d.trip
@@ -342,7 +359,7 @@ function render(s) {
   );
   $("ack").textContent = accepted ? pct(c.demand) : "—";
   $("direct").textContent = pct(d?.demand);
-  $("offer").disabled = !d?.inhibited || d.trip || c?.offer;
+  $("offer").disabled = s.fleet?.blocked || !d?.inhibited || d.trip || c?.offer;
   $("claim").disabled = !c?.offer || d?.trip || (!!gate && gate.offered !== "handheld");
   $("transfer").hidden = !gate;
   if (gate) {
@@ -424,7 +441,7 @@ async function send(target, command) {
     const r = await fetch("/command", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ target, command, profileId: current?.control?.profileId }),
+      body: JSON.stringify({ target, command, profileId: current?.control?.profileId, generation: current?.fleet?.generation }),
       signal: AbortSignal.timeout(1500),
     });
     if (!r.ok) throw Error();

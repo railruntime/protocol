@@ -17,6 +17,7 @@ The [pairing diagnostic](PAIRING.md) exercises wired provisioning, persistent id
 The [wireless simulation](WIRELESS.md) combines the control model and saved pairing. Host checks cover authenticated packet exchange and local inhibition.
 
 The [virtual handheld](reference/bench/README.md#virtual-handheld) shares the C++ panel with the throttle simulation. Its menus support paired decoder claims, function banks, diagnostics and speed steps. Physical input and display tests remain open.
+The standalone bench supports up to four simulated pairings with explicit release and claim. Define per-decoder server identities and persistent pairing storage before extending switching to connected benches or devices.
 
 The [desktop bench](reference/bench/README.md) compares local decoder state, acknowledgements and verified telemetry in host or USB mode.
 Host tests inject selective loss, delayed packets and corrupted frames and check watchdog expiry and recovery without physical outputs.

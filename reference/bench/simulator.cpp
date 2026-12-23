@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Host-only. No network or physical outputs. stdin is driven by the bench launcher.
-#include "ownership.hpp"
+#include "fleet.hpp"
 #include <sstream>
 #include "bench_report.hpp"
 #include <chrono>
@@ -9,9 +9,12 @@
 
 using namespace railruntime::wireless;
 
-int main() {
-    using Link = railruntime::simulation::Link;
-    std::optional<Link> endpoints;
+int main(int argc, char** argv) {
+    using railruntime::simulation::Link;
+    railruntime::simulation::Fleet fleet;
+    if (argc == 2 && argv[1][0] >= '1' && argv[1][0] <= '4' && !argv[1][1])
+        fleet.count = argv[1][0] - '0';
+    bool ready = false;
     std::uint32_t epoch = 0;
     std::optional<railruntime::control::FunctionProfile> installed;
     auto installed_routes = railruntime::control::identity;
@@ -24,10 +27,16 @@ int main() {
     while (std::getline(std::cin, line)) {
         const auto now = static_cast<Tick>(std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - start).count());
+        if (fleet.count > 1 && line != "tick") {
+            std::istringstream input(line);
+            Tick generation{};
+            if (!(input >> generation) || generation != fleet.generation ||
+                !std::getline(input >> std::ws, line)) continue;
+        }
         if (!epoch || line == "bench restart" || line == "bench storage") {
             const char* cause = !epoch ? "start" : "restart";
             std::printf("RR BOOT decoder %s\nRR BOOT cab %s\n", cause, cause);
-            endpoints.reset();
+            ready = false;
             control.menu.step = 25;
             control.reset();
             reporter = Reporter{};
@@ -36,17 +45,19 @@ int main() {
             if (epoch == UINT32_MAX || line == "bench storage") {
                 std::puts("RR STORAGE_ERROR");
             } else {
-                endpoints.emplace(++epoch);
-                if (installed) endpoints->decoder.configure(*installed, installed_routes, installed_effects);
+                fleet.restart(++epoch);
+                ready = true;
+                if (installed) fleet.current().decoder.configure(*installed, installed_routes, installed_effects);
             }
         }
-        if (!endpoints) {
+        if (!ready) {
             std::fflush(stdout);
             continue;
         }
-        auto& radio = *endpoints;
+        for (unsigned i = 0; i < fleet.count; ++i) fleet.links[i]->advance(now);
+        auto& radio = fleet.current();
         const auto previous = radio.engineStats.rx;
-        radio.advance(now);
+
         control.reconcile(radio);
         if (line.rfind("link ", 0) == 0) {
             const auto mode = line.substr(5);
@@ -79,18 +90,25 @@ int main() {
                 next = now;
             }
         } else if (line == "decoder offer" || line == "decoder web") {
-            control.offer(radio, line == "decoder web" ? "web" : "handheld", now);
+            if (!fleet.local_stop_required)
+                control.offer(radio, line == "decoder web" ? "web" : "handheld", now);
         } else if (line.rfind("decoder ", 0) == 0) {
             radio.local(line.substr(8), now);
+            if (line == "decoder stop") fleet.local_stop_required = false;
             if (line != "decoder clear") control.reset();
         } else if (line.rfind("cab menu ", 0) == 0) {
             std::istringstream input(line.substr(9));
             Tick version{}, screen{};
             std::string key;
             int delta{};
-            if (input >> version >> screen >> key >> delta)
-                control.navigate(radio, version, screen, key, delta,
-                    installed.value_or(railruntime::control::FunctionProfile{0, 0, 1000}), now);
+            if ((input >> version >> screen >> key >> delta) &&
+                fleet.navigate(control, version, screen, key, delta,
+                    installed.value_or(railruntime::control::FunctionProfile{0, 0, 1000}), now)) {
+                reporter = Reporter{};
+                next = now;
+                // Publish the new slot on the next tick without leaking old reports.
+                continue;
+            }
         } else if (line.rfind("cab turn ", 0) == 0) {
             std::istringstream input(line.substr(9));
             Tick version{};
@@ -112,6 +130,9 @@ int main() {
             radio.notify(radio.decoder.sample(now), now);
             next = now + sample_interval;
         }
+        if (fleet.count > 1)
+            std::printf("RR FLEET %llu %u %d %d\n", static_cast<unsigned long long>(fleet.generation),
+                        fleet.selected, fleet.local_stop_required, static_cast<int>(radio.loss));
         reporter.update(radio.cab, now, &radio.decoder);
         report(radio.decoder);
         report(radio.cab);

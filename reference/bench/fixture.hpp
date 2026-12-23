@@ -15,11 +15,13 @@ struct Bench {
     Identity throttle{Role::throttle, {}, {2,0,0,0,0,2}};
     Record d{}, t{};
     HostMac dm{}, tm{};
-    Bench() {
-        engine.id.fill('D');
+    explicit Bench(unsigned slot = 0) {
+        if (slot >= 4) std::abort();
+        engine.id.fill(static_cast<char>('D' + slot));
+        engine.mac.back() = static_cast<std::uint8_t>(1 + 2 * slot);
         throttle.id.fill('T');
         Keys keys{};
-        keys.fill(0x37);
+        keys.fill(static_cast<std::uint8_t>(0x37 + slot));
         d = {1, engine, throttle, keys};
         t = {1, throttle, engine, keys};
         dm.keys = tm.keys = keys;
