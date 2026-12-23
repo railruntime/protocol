@@ -82,6 +82,13 @@ int main() {
         } else if (line.rfind("decoder ", 0) == 0) {
             radio.local(line.substr(8), now);
             if (line != "decoder clear") control.reset();
+        } else if (line.rfind("cab turn ", 0) == 0) {
+            std::istringstream input(line.substr(9));
+            Tick version{};
+            int detents{};
+            char direction{};
+            if (input >> version >> direction >> detents && (direction == 'F' || direction == 'R'))
+                control.turn(radio, version, detents, direction == 'R', now);
         } else if (line.rfind("cab ", 0) == 0) {
             control.command(radio, "handheld", line.substr(4), now);
         } else if (line.rfind("web ", 0) == 0) {

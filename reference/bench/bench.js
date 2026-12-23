@@ -104,6 +104,98 @@ const functionButtons = outputs.map((label, slot) => {
   $("functions").append(button);
   return button;
 });
+// One encoder gesture produces at most one revision-bound command. Never
+// replay a gesture after a lost reply, a new owner or a new simulator boot.
+let portable = false, reverse = false, drag, pendingTurn;
+const dialHelp = "Drag up or down, then release · 2.5% per step";
+function dialAngle(magnitude) {
+  $("pointer").style.setProperty("--angle", (magnitude * .28 - 140) + "deg");
+}
+function cancelGesture() {
+  drag = undefined;
+  $("dialNote").textContent = dialHelp;
+}
+function panel(s, active) {
+  const c = s.cab, version = s.panelRevision;
+  $("switchPanel").hidden = !s.simulated;
+  $("switchPanel").textContent = portable ? "Slider" : "Handheld";
+  $("cabPanel").classList.toggle("portable", portable);
+  $("sliderControls").hidden = portable;
+  $("handset").hidden = !portable;
+  $("cabTitle").textContent = portable ? "Handheld" : "Throttle";
+  if (!portable) return;
+  if (version !== pendingTurn) pendingTurn = undefined;
+  if (!active || drag && drag.version !== version) cancelGesture();
+  if (!active) { reverse = false; pendingTurn = undefined; }
+  else if (c.demand && pendingTurn == null) reverse = c.demand < 0;
+  const confirmed = c?.state === "accepted" && s.decoder && !s.decoder.inhibited;
+  const magnitude = confirmed ? Math.abs(c.demand) : 0;
+  $("lcdDemand").textContent = confirmed ? pct(c.demand) : "—";
+  $("lcdActual").textContent = pct(s.sample?.demand);
+  $("lcdMode").textContent = s.decoder?.trip ? "TRIPPED" : s.control?.owner === "web" ?
+    "WEB OWNER" : c?.offer ? "OFFER" : s.decoder?.inhibited && c?.state === "accepted" ? "INHIBITED" : (c?.state ?? "offline").toUpperCase();
+  $("lcdDir").textContent = reverse ? "REV" : "FWD";
+  $("lcdBar").style.setProperty("--level", magnitude / 10 + "%");
+  if (!drag) dialAngle(magnitude);
+  for (const id of ["forward","reverse","less","more","dialZero","dialKeep","knob"])
+    $(id).disabled = !active || version == null || pendingTurn != null;
+  $("forward").setAttribute("aria-pressed", String(!reverse));
+  $("reverse").setAttribute("aria-pressed", String(reverse));
+  $("dialStop").disabled = !c;
+}
+function turn(steps, direction = reverse) {
+  if ($("knob").disabled || !portable) return;
+  const version = current.panelRevision;
+  cancelGesture();
+  reverse = direction;
+  pendingTurn = version;
+  panel(current, true);
+  send("cab", "turn " + version + (direction ? " R " : " F ") + steps).then(ok => {
+    if (!ok && pendingTurn === version) {
+      pendingTurn = undefined;
+      render(current);
+    }
+  });
+}
+$("switchPanel").onclick = () => {
+  portable = !portable;
+  cancelGesture();
+  setTarget(0);
+  render(current);
+};
+$("forward").onclick = () => turn(0, false);
+$("reverse").onclick = () => turn(0, true);
+$("less").onclick = () => turn(-1);
+$("more").onclick = () => turn(1);
+$("dialZero").onclick = () => turn(-40);
+$("knob").onkeydown = e => {
+  if (["ArrowUp","ArrowRight","ArrowDown","ArrowLeft","Home"].includes(e.key)) {
+    e.preventDefault();
+    if (!e.repeat) turn(e.key === "Home" ? -40 : ["ArrowUp","ArrowRight"].includes(e.key) ? 1 : -1);
+  }
+};
+$("knob").onpointerdown = e => {
+  if (!e.isPrimary || e.button !== 0 || $("knob").disabled) return;
+  $("knob").setPointerCapture(e.pointerId);
+  drag = { id:e.pointerId, y:e.clientY, start:Math.abs(current.cab.demand),
+           version:current.panelRevision, steps:0 };
+};
+$("knob").onpointermove = e => {
+  if (drag?.id !== e.pointerId) return;
+  drag.steps = Math.max(-40, Math.min(40, Math.trunc((drag.y - e.clientY) / 6)));
+  const target = Math.max(0, Math.min(1000, drag.start + drag.steps * 25));
+  dialAngle(target);
+  $("dialNote").textContent = "Release to request " + pct(reverse ? -target : target);
+};
+$("knob").onpointerup = e => {
+  if (drag?.id !== e.pointerId) return;
+  const steps = drag.steps;
+  cancelGesture();
+  if (steps) turn(steps);
+};
+$("knob").onlostpointercapture = $("knob").onpointercancel = cancelGesture;
+window.addEventListener("blur", cancelGesture);
+
 function render(s) {
   diagnostics(s);
   const { decoder: d, cab: c, sample: t } = s;
@@ -112,6 +204,7 @@ function render(s) {
   const active = (!gate || gate.owner === "handheld") && accepted && !d?.trip && !d?.inhibited && !!d;
   if (!active && current?.cab?.state === "accepted") setTarget(0);
   current = s;
+  panel(s,active);
   $("clock").textContent = new Date().toTimeString().slice(0, 8);
   $("mode").textContent = s.simulated
     ? "Host simulation"
@@ -194,6 +287,10 @@ function render(s) {
     const levels = channels.map(n => "OUT " + n + (t?.levels ? " " + t.levels[n - 1] + "%" : ""));
     const effect = setting?.behavior ?? "steady";
     button.title += " · " + effect + " · " + (setting?.brightness ?? 100) + "%";
+    if (portable) {
+      button.textContent = "F" + slot + " · " + (setting?.label ?? outputs[slot]) + (mask == null ? " ?" : "");
+      return;
+    }
     button.textContent = (setting?.label ?? outputs[slot]) + " · " +
       (mask == null ? "—" : on ? "On" : "Off") + " · " + levels.join(" / ");
   });
@@ -251,8 +348,10 @@ async function send(target, command) {
     });
     if (!r.ok) throw Error();
     await poll();
+    return true;
   } catch {
     error("Command unconfirmed. Check the decoder console.");
+    return false;
   }
 }
 function setTarget(number) {
@@ -263,7 +362,10 @@ function setTarget(number) {
 document.querySelectorAll("[data-send]").forEach(
   (b) =>
     (b.onclick = () => {
-      if (b.id === "stop" || b.id === "localStop") setTarget(0);
+      if (["stop", "dialStop", "localStop"].includes(b.id)) {
+        cancelGesture();
+        setTarget(0);
+      }
       send(...b.dataset.send.split(" "));
     }),
 );

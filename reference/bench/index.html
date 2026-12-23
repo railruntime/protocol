@@ -78,9 +78,10 @@
             ><span>2 Hz</span>
           </div>
         </section>
-        <section class="cab">
+        <section class="cab" id="cabPanel">
           <div class="title">
-            <h2>Throttle</h2>
+            <h2 id="cabTitle">Throttle</h2>
+            <button id="switchPanel" hidden>Handheld</button>
             <span class="status" id="cabState">Offline</span>
           </div>
           <div class="pad">
@@ -94,6 +95,28 @@
               <button id="webOffer" data-send="decoder web">Offer to browser</button>
               <button id="handoff" data-send="cab handoff">Pass to browser</button>
             </div>
+            <div id="handset" hidden>
+              <div class="oled">
+                <div class="readout"><b id="lcdMode">OFFLINE</b><span id="lcdDir">FWD</span></div>
+                <div class="readout"><strong id="lcdDemand">—</strong><span>ACK</span></div>
+                <div id="lcdBar"></div>
+                <div class="readout"><span>DECODER</span><b id="lcdActual">—</b></div>
+              </div>
+              <div class="panelKeys">
+                <button id="forward">FWD</button><button id="dialZero">Zero</button><button id="reverse">REV</button>
+              </div>
+              <div class="encoder">
+                <button id="less" aria-label="Decrease speed">−</button>
+                <button id="knob" aria-label="Speed dial" aria-describedby="dialNote"><span id="pointer"></span></button>
+                <button id="more" aria-label="Increase speed">+</button>
+              </div>
+              <div id="dialNote">Drag up or down, then release · 2.5% per step</div>
+              <div class="row">
+                <button id="dialStop" class="danger" data-send="cab stop">Emergency stop</button>
+                <button id="dialKeep" data-send="cab keep">Keep alive</button>
+              </div>
+            </div>
+            <div id="sliderControls">
             <div class="target">
               <label for="range">Target demand</label
               ><output id="target" for="range">0%</output>
@@ -112,6 +135,7 @@
             <div class="row">
               <button id="apply" class="primary">Apply 0%</button
               ><button id="keep" data-send="cab keep">Keep alive</button>
+            </div>
             </div>
             <h3>Locomotive functions</h3>
             <div id="functions"></div>

@@ -35,17 +35,42 @@ struct Ownership {
         }
     }
 
+    void turn(Link& radio, Tick version, int detents, bool reverse, Tick now) {
+        if (version != revision || owner != "handheld" || radio.decoder.inhibited() ||
+            radio.cab.display() != Display::accepted || detents < -40 || detents > 40) return;
+        throttle::Inputs event{};
+        event.detents = static_cast<std::int16_t>(detents);
+        event.reverse = reverse;
+        radio.press(event, now);
+        ++revision;
+        reconcile(radio);
+    }
+
     void command(Link& radio, const std::string& actor, std::string_view line, Tick now) {
         const bool handheld = actor == "handheld";
+        auto send = [&](std::string_view request) {
+            if (!handheld) return radio.send(request, now);
+            throttle::Inputs event{};
+            event.reverse = radio.cab.acknowledged() < 0;
+            if (request == "stop") event.stop = true;
+            else if (request == "claim") event.claim = true;
+            else if (request == "keep") event.keep = true;
+            else if (request.size() == 6 && request.substr(0, 3) == "fn " &&
+                     request[3] >= '0' && request[3] <= '7' && request[4] == ' ' &&
+                     (request[5] == '0' || request[5] == '1')) {
+                event.function = throttle::Function{static_cast<unsigned>(request[3] - '0'), request[5] == '1'};
+            } else return radio.send(request, now);
+            radio.press(event, now);
+        };
         if (line == "stop") {
-            radio.send("stop", now);
+            send("stop");
             ++revision;
             reconcile(radio);
             return;
         }
         if (line == "claim") {
             if (offered != (handheld ? "handheld" : "web")) return;
-            radio.send("claim", now);
+            send("claim");
             offered = "none";
             if (!radio.decoder.inhibited()) owner = actor;
             ++revision;
@@ -55,14 +80,14 @@ struct Ownership {
             radio.decoder.inhibited()) return;
         if (line == "handoff") {
             if (radio.decoder.motor() || radio.cab.acknowledged()) return;
-            radio.send("stop", now);
+            send("stop");
             ++revision;
             reconcile(radio);
             if (radio.decoder.inhibited() && radio.cab.display() == Display::inhibited)
                 offer(radio, handheld ? "web" : "handheld", now);
             return;
         }
-        radio.send(line, now);
+        send(line);
         ++revision;
         reconcile(radio);
     }

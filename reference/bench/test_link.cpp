@@ -178,7 +178,44 @@ static void handoff() {
     }
 }
 
+static void handheld() {
+    Link l;
+    railruntime::simulation::Ownership c;
+    c.offer(l, "handheld", 0);
+    c.command(l, "handheld", "claim", 1);
+    const auto first = c.revision;
+    c.turn(l, first, 4, false, 2);
+    assert(l.decoder.motor() == 100);
+    c.turn(l, first, 6, false, 3);
+    c.turn(l, c.revision, 41, false, 4);
+    assert(l.decoder.motor() == 100);
+    c.turn(l, c.revision, 8, true, 5);
+    assert(l.decoder.motor() == 0);
+    c.turn(l, c.revision, 3, true, 6);
+    assert(l.decoder.motor() == -75);
+    c.command(l, "handheld", "fn 0 1", 7);
+    assert(outputs(l, 8) == 1 && l.decoder.motor() == -75);
+    c.command(l, "handheld", "keep", 9);
+    c.turn(l, c.revision, -40, true, 10);
+    c.command(l, "handheld", "handoff", 11);
+    c.command(l, "browser", "claim", 12);
+    assert(c.owner == "browser");
+    c.turn(l, c.revision, 40, false, 13);
+    assert(l.decoder.motor() == 0);
+    c.command(l, "handheld", "stop", 14);
+    stopped(l);
+    c.offer(l, "handheld", 15);
+    c.command(l, "handheld", "claim", 16);
+    l.loss = Loss::replies;
+    c.turn(l, c.revision, 2, false, 17);
+    c.turn(l, c.revision, 8, false, 18);
+    assert(l.cab.display() == Display::uncertain && l.decoder.motor() == 50);
+    l.advance(window + 16);
+    stopped(l);
+}
+
 int main() {
+    handheld();
     lighting();
     custom_profile();
     function_controls();

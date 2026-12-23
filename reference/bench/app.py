@@ -98,7 +98,7 @@ class Bench:
     def parse(self, source, line):
         with self.lock:
             now = time.monotonic()
-            if source == "host" and self.web_control:
+            if source == "host" and self.simulated:
                 if line.startswith(("RR BOOT", "RR STORAGE_ERROR")):
                     self.control = None
                     self.pending_profile = None
@@ -198,7 +198,9 @@ class Bench:
                 result[key] = data if age < (2 if key == "sample" else 4) else None
                 if key == "sample":
                     result["age"] = int(age * 1000) if result[key] else None
-            if self.control and result["cab"] and result["decoder"]:
+            if self.control and not signed and result["cab"] and result["decoder"]:
+                result["panelRevision"] = self.control["revision"]
+            if self.web_control and self.control and result["cab"] and result["decoder"]:
                 result["control"] = self.control.copy()
                 result["control"]["profileId"] = self.profile_id
                 result["control"]["outputMapping"] = True
@@ -290,6 +292,9 @@ class Bench:
         if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
             raise ValueError
         if self.web_control and (target, command) in (("decoder", "web"), ("cab", "handoff")):
+            pass
+        elif self.simulated and target == "cab" and re.fullmatch(
+                r"turn [0-9]{1,18} [FR] -?([0-9]|[1-3][0-9]|40)", command):
             pass
         elif target == "cab" and re.fullmatch(r"fn [0-7] [01]", command):
             pass

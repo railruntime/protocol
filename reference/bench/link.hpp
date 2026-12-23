@@ -48,6 +48,10 @@ struct Link {
         notify(decoder.receive(bench.d, bench.dm, bench.throttle.mac, packet, now), now);
     }
 
+    void press(throttle::Inputs event, Tick now) {
+        if (auto m = cab.press(event, now)) deliver(bench.packet(m, true), now);
+    }
+
     void send(std::string_view line, Tick now) {
         auto m = cab.input(line, now);
         if (m) deliver(bench.packet(m, true), now);

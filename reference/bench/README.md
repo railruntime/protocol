@@ -19,6 +19,17 @@ The launcher builds a temporary host process using the actual C++ cab, decoder, 
 5. Select **Trip fault**, then **Clear fault**. Issue a new offer and claim. Clearing the trip cannot restore motion.
 6. **Save trace** exports JSON with the latest snapshot, up to 100 recent events and 30 seconds of demand samples, including their ages and decoder boots. This is a rolling view. The log records requests separately from observations.
 
+## Virtual handheld
+
+In host simulation select **Handheld** in the Throttle header. Choose **Offer control** and **Claim**. The slider and handheld share a cab and ownership. Switching the view issues no command. USB consoles retain the slider interface.
+
+- Drag the dial up or down and release to send one relative adjustment. Each detent changes magnitude by 2.5 percentage points. The plus and minus buttons and arrow keys on the focused dial step once. **Zero** and the Home key request zero immediately.
+- Select **FWD** or **REV**. Switching direction under demand first requests zero. Wait for acknowledgement, then turn again to move. The simulated decoder checks standstill independently.
+- **ACK** is acknowledged demand. **DECODER** is the latest fresh telemetry. A dash means unknown. Function lamps use decoder reports and follow the synchronized profile when available.
+- Use **Keep alive** for manual supervision. Dial previews and display refreshes never renew control. **Emergency stop** requests a radio stop even when another controller owns the cab. If the radio fails, use **Local stop** in the decoder console.
+
+The [shared C++ panel](../cpp/handheld.hpp) handles dial events, claim, function buttons, manual renewal and stop. The host adapter turns clicks into momentary presses. Each turn carries the observed control revision. A stale gesture, unconfirmed session or different owner cannot adjust demand. The OLED-style display reads cab state after simulated radio delivery. This does not test physical encoder bounce, screen timing or motor behavior.
+
 ## Locomotive functions
 
 The owner can switch the headlight, bell, cab light, smoke, engine sound and two accessory slots, or press Whistle for a one-second pulse. These are simulated outputs only. This [standalone mapping](../../WIRE.md#set-function) also applies in USB mode. A bound host simulator with `--web-control` receives the roster profile from the server. In the server’s Decoder bench, open **Edit function profile** to change labels, enabled slots, pulse durations and simulated OUT 1–8 assignments. Toggle and pulse modes are configurable for all eight slots. The desktop and web controls display the same verified decoder sample. On host command delivery the simulator also samples immediately. Serial builds use periodic reports. A brief pulse may be missed between observations.

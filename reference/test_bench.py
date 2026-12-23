@@ -99,7 +99,7 @@ class Desktop(unittest.TestCase):
     def test_command_allowlist_and_routing(self):
         b = Bench(False)
         b.ports = {"cab": BytesIO(), "decoder": BytesIO()}
-        for target, line in [("cab", "offer"), ("decoder", "claim"), ("link", "off"),
+        for target, line in [("cab", "offer"), ("cab", "turn 1 F 1"), ("decoder", "claim"), ("link", "off"),
                              ("link", "replies"),
                              ("cab", "drive 1001"), ("cab", "drive 1\nstop"),
                              ("decoder", "RR DROP ABCDEFGHIJKL")]:
@@ -200,6 +200,15 @@ class Desktop(unittest.TestCase):
             b.write("decoder", "offer")
             wait_for(lambda s: s["cab"]["offer"])
             b.write("cab", "claim")
+            wait_for(lambda s: s["cab"]["state"] == "accepted")
+            revision = b.snapshot()["panelRevision"]
+            self.assertNotIn("control", b.snapshot())
+            self.assertNotIn("panelRevision", b.snapshot(signed=True))
+            for bad in ("turn 1 R 41", "turn 1 F 2\nstop", "turn 1 W 0"):
+                with self.assertRaises(ValueError):
+                    b.write("cab", bad)
+            b.write("cab", f"turn {revision} F 4")
+            wait_for(lambda s: s["decoder"]["demand"] == 100)
             b.write("cab", "drive 300")
             wait_for(lambda s: s["sample"] and s["sample"]["demand"] == 300)
             b.write("link", "telemetry")

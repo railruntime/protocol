@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "control.hpp"
+#include "handheld.hpp"
 #include "pairing.hpp"
 
 namespace railruntime::wireless {
@@ -154,15 +155,29 @@ public:
         return throttle_ && throttle_->acknowledge(*m, peer_, now);
     }
 
+    // A host button event represents one press and release. The radio cab
+    // retains the session, offer and request counter across panel samples.
+    Outbound press(throttle::Inputs inputs, Tick now) {
+        advance(now);
+        if (!can_send(inputs.stop)) return {};
+        struct VirtualBoard final : throttle::Board {
+            throttle::Inputs event{};
+            bool sample(throttle::Inputs& in) noexcept override { in = event; return true; }
+            // The host display reads the radio state after reply processing.
+            void render(const throttle::Screen&) noexcept override {}
+        } board;
+        board.event = inputs;
+        throttle::Panel panel{board, *throttle_};
+        auto packet = panel.poll(now, offer_, peer_);
+        if (inputs.stop || inputs.claim) offer_.reset();
+        serial_ = throttle_->last_request_id();
+        return packet;
+    }
+
     Outbound input(std::string_view line, Tick now) {
         advance(now);
-        if (!throttle_ || !base_) return {};
         const bool stop = line == "stop";
-        if (serial_ - base_ >= UINT32_MAX - (stop ? 0u : 1u)) {
-            throttle_->reset();
-            offer_.reset();
-            return {};
-        }
+        if (!can_send(stop)) return {};
         Outbound packet;
         if (stop) {
             offer_.reset();
@@ -203,6 +218,15 @@ public:
     Display display() const { return throttle_ ? throttle_->display() : Display::inhibited; }
     int acknowledged() const { return throttle_ ? throttle_->acknowledged_demand() : 0; }
 private:
+    bool can_send(bool stop) {
+        if (!throttle_ || !base_) return false;
+        if (serial_ - base_ >= UINT32_MAX - (stop ? 0u : 1u)) {
+            throttle_->reset();
+            offer_.reset();
+            return false;
+        }
+        return true;
+    }
     std::string_view local_, peer_;
     Tick base_, serial_, boot_{}, highest_{}, offered_{};
     std::optional<control::Throttle> throttle_;
