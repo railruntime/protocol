@@ -97,10 +97,16 @@
             </div>
             <div id="handset" hidden>
               <div class="oled">
+                <div id="menuDisplay" hidden></div>
+                <div id="driveDisplay">
                 <div class="readout"><b id="lcdMode">OFFLINE</b><span id="lcdDir">FWD</span></div>
                 <div class="readout"><strong id="lcdDemand">—</strong><span>ACK</span></div>
                 <div id="lcdBar"></div>
                 <div class="readout"><span>DECODER</span><b id="lcdActual">—</b></div>
+                </div>
+              </div>
+              <div class="panelKeys menuKeys">
+                <button id="menuBack">Menu</button><button id="menuSelect">Select</button><button id="menuClose">Drive</button>
               </div>
               <div class="panelKeys">
                 <button id="forward">FWD</button><button id="dialZero">Zero</button><button id="reverse">REV</button>

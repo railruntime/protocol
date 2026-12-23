@@ -214,7 +214,68 @@ static void handheld() {
     stopped(l);
 }
 
+static void menu_navigation() {
+    using Menu = railruntime::throttle::Menu;
+    Link l;
+    railruntime::simulation::Ownership c;
+    railruntime::control::FunctionProfile profile{0, -1, 1000};
+    Tick now = 0;
+    auto press = [&](std::string_view key, int delta = 0) {
+        c.navigate(l, c.revision, c.menu.revision, key, delta, profile, ++now);
+    };
+    press("select");
+    press("select");
+    press("select");
+    assert(c.owner == "none" && c.menu.page == Menu::locomotive);
+    c.offer(l, "handheld", ++now);
+    press("select");
+    assert(c.owner == "handheld" && c.menu.page == Menu::drive);
+    const auto stale = c.revision;
+    const auto tx = l.cabStats.tx;
+    press("select");
+    press("scroll", -1);
+    press("select");
+    assert(c.menu.page == Menu::settings);
+    press("scroll", 1);
+    press("select");
+    assert(c.menu.step == 50 && c.menu.page == Menu::home);
+    c.turn(l, c.revision, 8, false, ++now);
+    press("back");
+    c.turn(l, stale, 8, false, ++now);
+    assert(l.cabStats.tx == tx && !l.decoder.motor());
+    c.turn(l, c.revision, 3, false, ++now);
+    assert(l.decoder.motor() == 150);
+    press("select");
+    press("scroll", 1);
+    press("select");
+    assert(c.menu.page == Menu::functions);
+    assert(outputs(l, ++now) == 0);
+    const auto old = c.menu.revision;
+    press("select");
+    assert(outputs(l, ++now) == 1);
+    c.navigate(l, c.revision, old, "select", 0, profile, ++now);
+    assert(outputs(l, ++now) == 1);
+    press("scroll", 1);
+    press("select");
+    assert(outputs(l, ++now) == 1);
+    press("scroll", -1);
+    now += sample_timeout;
+    const auto sent = l.cabStats.tx;
+    press("select");
+    assert(l.cabStats.tx == sent);
+    press("back");
+    press("scroll", 1);
+    press("select");
+    assert(c.menu.page == Menu::status);
+    press("select");
+    assert(c.menu.cursor == 1 && l.cabStats.tx == sent);
+    c.command(l, "handheld", "stop", ++now);
+    stopped(l);
+    assert(c.menu.page == Menu::drive);
+}
+
 int main() {
+    menu_navigation();
     handheld();
     lighting();
     custom_profile();

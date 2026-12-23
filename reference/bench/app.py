@@ -33,6 +33,7 @@ class Bench:
     def __init__(self, simulated, web_control=False):
         self.web_control = simulated and web_control
         self.control = None
+        self.menu = None
         self.profile = None
         self.profile_id = ""
         self.pending_profile = None
@@ -101,7 +102,13 @@ class Bench:
             if source == "host" and self.simulated:
                 if line.startswith(("RR BOOT", "RR STORAGE_ERROR")):
                     self.control = None
+                    self.menu = None
                     self.pending_profile = None
+                menu = re.fullmatch(r"RR MENU (\d+) ([0-5]) ([0-7]) (25|50|100)", line)
+                if menu:
+                    revision, page, cursor, step = map(int, menu.groups())
+                    self.menu = dict(revision=revision, page=page, cursor=cursor, step=step)
+                    return
                 if line.startswith("RR PROFILE ") and self.pending_profile:
                     key, slots = self.pending_profile
                     if key == line[11:]:
@@ -200,6 +207,7 @@ class Bench:
                     result["age"] = int(age * 1000) if result[key] else None
             if self.control and not signed and result["cab"] and result["decoder"]:
                 result["panelRevision"] = self.control["revision"]
+                result["menu"] = self.menu
             if self.web_control and self.control and result["cab"] and result["decoder"]:
                 result["control"] = self.control.copy()
                 result["control"]["profileId"] = self.profile_id
@@ -292,6 +300,9 @@ class Bench:
         if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
             raise ValueError
         if self.web_control and (target, command) in (("decoder", "web"), ("cab", "handoff")):
+            pass
+        elif self.simulated and target == "cab" and re.fullmatch(
+                r"menu [0-9]{1,18} [0-9]{1,18} (select|scroll|back|close) -?([0-9]|[1-3][0-9]|40)", command):
             pass
         elif self.simulated and target == "cab" and re.fullmatch(
                 r"turn [0-9]{1,18} [FR] -?([0-9]|[1-3][0-9]|40)", command):

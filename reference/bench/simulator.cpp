@@ -28,6 +28,7 @@ int main() {
             const char* cause = !epoch ? "start" : "restart";
             std::printf("RR BOOT decoder %s\nRR BOOT cab %s\n", cause, cause);
             endpoints.reset();
+            control.menu.step = 25;
             control.reset();
             reporter = Reporter{};
             next = now;
@@ -82,6 +83,14 @@ int main() {
         } else if (line.rfind("decoder ", 0) == 0) {
             radio.local(line.substr(8), now);
             if (line != "decoder clear") control.reset();
+        } else if (line.rfind("cab menu ", 0) == 0) {
+            std::istringstream input(line.substr(9));
+            Tick version{}, screen{};
+            std::string key;
+            int delta{};
+            if (input >> version >> screen >> key >> delta)
+                control.navigate(radio, version, screen, key, delta,
+                    installed.value_or(railruntime::control::FunctionProfile{0, 0, 1000}), now);
         } else if (line.rfind("cab turn ", 0) == 0) {
             std::istringstream input(line.substr(9));
             Tick version{};
@@ -109,6 +118,8 @@ int main() {
         std::printf("RR CONTROL %llu %s %s %s %d\n",
                     static_cast<unsigned long long>(control.revision), control.owner.c_str(),
                     control.offered.c_str(), state(radio.cab.display()), radio.cab.acknowledged());
+        std::printf("RR MENU %llu %d %d %u\n", static_cast<unsigned long long>(control.menu.revision),
+                    static_cast<int>(control.menu.page), control.menu.cursor, control.menu.step);
         radio.engineStats.report("decoder");
         radio.cabStats.report("cab");
         std::fflush(stdout);

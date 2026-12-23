@@ -157,7 +157,7 @@ public:
 
     // A host button event represents one press and release. The radio cab
     // retains the session, offer and request counter across panel samples.
-    Outbound press(throttle::Inputs inputs, Tick now) {
+    Outbound press(throttle::Inputs inputs, Tick now, unsigned step = 25) {
         advance(now);
         if (!can_send(inputs.stop)) return {};
         struct VirtualBoard final : throttle::Board {
@@ -167,7 +167,7 @@ public:
             void render(const throttle::Screen&) noexcept override {}
         } board;
         board.event = inputs;
-        throttle::Panel panel{board, *throttle_};
+        throttle::Panel panel{board, *throttle_, step};
         auto packet = panel.poll(now, offer_, peer_);
         if (inputs.stop || inputs.claim) offer_.reset();
         serial_ = throttle_->last_request_id();

@@ -531,3 +531,12 @@ footer span:last-child {
 @media(max-width:850px) {
   .cab.portable { grid-row:1; width:min(100%,420px); margin:auto; }
 }
+.menuKeys { margin-bottom: 9px; }
+#menuDisplay { min-height: 112px; display: flex; flex-direction: column; }
+#menuDisplay[hidden] { display: none; }
+#menuDisplay .readout { padding: 0 4px; gap: 8px; }
+#menuDisplay span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#menuDisplay span:last-child { flex-shrink: 0; }
+#menuDisplay .selected { color: #09232a; background: #aaf5ee; text-shadow: none; }
+#menuDisplay .readout:first-child { margin-bottom: 4px; letter-spacing: 1px; }
+#menuDisplay .readout:last-child { margin-top: auto; border-top: 1px solid #386469; }

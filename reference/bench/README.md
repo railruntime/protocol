@@ -23,10 +23,21 @@ The launcher builds a temporary host process using the actual C++ cab, decoder, 
 
 In host simulation select **Handheld** in the Throttle header. Choose **Offer control** and **Claim**. The slider and handheld share a cab and ownership. Switching the view issues no command. USB consoles retain the slider interface.
 
-- Drag the dial up or down and release to send one relative adjustment. Each detent changes magnitude by 2.5 percentage points. The plus and minus buttons and arrow keys on the focused dial step once. **Zero** and the Home key request zero immediately.
+- Drag the dial up or down and release to send one relative adjustment. Each detent defaults to 2.5 percentage points. The plus and minus buttons and arrow keys on the focused dial step once. **Zero** and the Home key request zero immediately.
 - Select **FWD** or **REV**. Switching direction under demand first requests zero. Wait for acknowledgement, then turn again to move. The simulated decoder checks standstill independently.
 - **ACK** is acknowledged demand. **DECODER** is the latest fresh telemetry. A dash means unknown. Function lamps use decoder reports and follow the synchronized profile when available.
 - Use **Keep alive** for manual supervision. Dial previews and display refreshes never renew control. **Emergency stop** requests a radio stop even when another controller owns the cab. If the radio fails, use **Local stop** in the decoder console.
+
+### Handheld menu
+
+Press **Menu** or tap the dial. Turn the dial or use − and + to highlight a row. Press the dial or **Select** to choose it. **Back** goes up one level and **Drive** exits. On a focused dial use the arrows, Enter and Escape.
+
+- **Locomotive** shows the single paired decoder. After **Offer control**, wait for OFFER and select the decoder to claim. There is no scanning or switching peers.
+- **Functions** scrolls through F0–F7 in two banks. Select to toggle or trigger a pulse. Disabled slots and unknown telemetry cannot trigger a function.
+- **Device status** shows the simulated link and telemetry on one page and decoder counters on the next.
+- **Speed step** sets 2.5%, 5% or 10% per detent until simulator restart. Back cancels an unconfirmed change.
+
+Opening a menu leaves demand unchanged. Navigation never renews supervision. Zero, manual keepalive and emergency stop remain available during navigation under the usual control rules. Wait for each selection to appear before continuing. The [C++ menu](../cpp/menu.hpp) uses a screen revision alongside the control revision to reject stale input. These messages stay on the host.
 
 The [shared C++ panel](../cpp/handheld.hpp) handles dial events, claim, function buttons, manual renewal and stop. The host adapter turns clicks into momentary presses. Each turn carries the observed control revision. A stale gesture, unconfirmed session or different owner cannot adjust demand. The OLED-style display reads cab state after simulated radio delivery. This does not test physical encoder bounce, screen timing or motor behavior.
 

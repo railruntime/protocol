@@ -107,13 +107,67 @@ const functionButtons = outputs.map((label, slot) => {
 // One encoder gesture produces at most one revision-bound command. Never
 // replay a gesture after a lost reply, a new owner or a new simulator boot.
 let portable = false, reverse = false, drag, pendingTurn;
-const dialHelp = "Drag up or down, then release · 2.5% per step";
+let dialHelp = "Drag up or down, then release · 2.5% per step";
 function dialAngle(magnitude) {
   $("pointer").style.setProperty("--angle", (magnitude * .28 - 140) + "deg");
 }
 function cancelGesture() {
   drag = undefined;
   $("dialNote").textContent = dialHelp;
+}
+function navigateMenu(key, delta = 0) {
+  if (!portable || !current.menu) return;
+  cancelGesture();
+  send("cab", ["menu", current.panelRevision, current.menu.revision, key, delta].join(" "));
+}
+$("menuBack").onclick = () => navigateMenu("back");
+$("menuSelect").onclick = () => navigateMenu("select");
+$("menuClose").onclick = () => navigateMenu("close");
+
+function menuScreen(s, active) {
+  const display = $("menuDisplay");
+  const {page, cursor, step} = s.menu;
+  const titles = ["Locomotive", "Functions", "Device status", "Speed step"];
+  const rows = [];
+  function row(label, value = "", highlight = false) {
+    const line = document.createElement("div");
+    line.className = highlight ? "readout selected" : "readout";
+    for (const text of [label, value]) {
+      const span = document.createElement("span");
+      span.textContent = text;
+      line.append(span);
+    }
+    rows.push(line);
+  }
+  const counter = page === 4 ? (cursor + 1) + "/2" : page === 3 ? (cursor < 4 ? "1/2" : "2/2") : "";
+  row(page === 1 ? "MENU" : titles[page - 2].toUpperCase(), counter);
+  if (page === 1) {
+    titles.forEach((title, i) => row(title, "›", cursor === i));
+  } else if (page === 2) {
+    row("Paired decoder", active ? "Yours" : s.cab?.offer && s.control?.offered !== "web" ? "Select to claim" : "Await offer", true);
+  } else if (page === 3) {
+    const first = cursor < 4 ? 0 : 4;
+    for (let i = first; i < first + 4; ++i) {
+      const slot = s.profile?.[i], mask = s.sample?.functions;
+      row("F" + i + " " + (slot?.label ?? outputs[i]),
+          slot?.enabled === false ? "Disabled" : mask == null ? "—" : mask & (1 << i) ? "ON" : "OFF", cursor === i);
+    }
+  } else if (page === 4) {
+    if (!cursor) {
+      row("Radio", s.link ?? "—");
+      row("Telemetry", s.sample ? s.age + " ms" : "Unknown");
+      row("Boot", s.sample?.boot ?? "—");
+      row("Sequence", s.sample?.seq ?? "—");
+    } else {
+      const stats = s.diagnostics?.decoder;
+      row("Watchdog stops", stats?.watchdog ?? "—");
+      row("Rejected commands", stats?.rejected ?? "—");
+    }
+  } else {
+    [25, 50, 100].forEach((n, i) => row(n / 10 + "%", step === n ? "Set" : "", cursor === i));
+  }
+  row($("lcdMode").textContent, "DEC " + $("lcdActual").textContent);
+  display.replaceChildren(...rows);
 }
 function panel(s, active) {
   const c = s.cab, version = s.panelRevision;
@@ -123,9 +177,19 @@ function panel(s, active) {
   $("sliderControls").hidden = portable;
   $("handset").hidden = !portable;
   $("cabTitle").textContent = portable ? "Handheld" : "Throttle";
+  const browsing = !!s.menu?.page;
+  $("switchPanel").disabled = browsing;
   if (!portable) return;
+  $("menuBack").textContent = browsing ? "Back" : "Menu";
+  $("menuClose").disabled = !browsing;
+  $("menuBack").disabled = $("menuSelect").disabled = !s.menu;
+  $("driveDisplay").hidden = browsing;
+  $("menuDisplay").hidden = !browsing;
+  dialHelp = browsing ? "Turn to scroll · Press to select" :
+    "Drag up or down, then release · " + (s.menu?.step ?? 25) / 10 + "% per step";
+  if (!drag) $("dialNote").textContent = dialHelp;
   if (version !== pendingTurn) pendingTurn = undefined;
-  if (!active || drag && drag.version !== version) cancelGesture();
+  if ((!active && !browsing) || (drag && (drag.version !== version || drag.screen !== s.menu?.revision))) cancelGesture();
   if (!active) { reverse = false; pendingTurn = undefined; }
   else if (c.demand && pendingTurn == null) reverse = c.demand < 0;
   const confirmed = c?.state === "accepted" && s.decoder && !s.decoder.inhibited;
@@ -139,12 +203,21 @@ function panel(s, active) {
   if (!drag) dialAngle(magnitude);
   for (const id of ["forward","reverse","less","more","dialZero","dialKeep","knob"])
     $(id).disabled = !active || version == null || pendingTurn != null;
+  if (browsing) {
+    menuScreen(s, active);
+    $("forward").disabled = $("reverse").disabled = true;
+    $("less").disabled = $("more").disabled = $("knob").disabled = false;
+  }
+  $("knob").setAttribute("aria-label", browsing ? "Menu dial" : "Speed dial");
+  $("less").setAttribute("aria-label", browsing ? "Previous item" : "Decrease speed");
+  $("more").setAttribute("aria-label", browsing ? "Next item" : "Increase speed");
   $("forward").setAttribute("aria-pressed", String(!reverse));
   $("reverse").setAttribute("aria-pressed", String(reverse));
   $("dialStop").disabled = !c;
 }
 function turn(steps, direction = reverse) {
   if ($("knob").disabled || !portable) return;
+  if (current.menu?.page) return navigateMenu("scroll", steps);
   const version = current.panelRevision;
   cancelGesture();
   reverse = direction;
@@ -167,31 +240,39 @@ $("forward").onclick = () => turn(0, false);
 $("reverse").onclick = () => turn(0, true);
 $("less").onclick = () => turn(-1);
 $("more").onclick = () => turn(1);
-$("dialZero").onclick = () => turn(-40);
+$("dialZero").onclick = () => current.menu?.page ? send("cab", "drive 0") : turn(-40);
+$("knob").onclick = e => { if (!e.detail) navigateMenu("select"); };
 $("knob").onkeydown = e => {
-  if (["ArrowUp","ArrowRight","ArrowDown","ArrowLeft","Home"].includes(e.key)) {
+  if (e.key === "Escape") return navigateMenu("back");
+  if (e.key === "Home") { e.preventDefault(); $("dialZero").click(); return; }
+  if (["ArrowUp","ArrowRight","ArrowDown","ArrowLeft"].includes(e.key)) {
     e.preventDefault();
-    if (!e.repeat) turn(e.key === "Home" ? -40 : ["ArrowUp","ArrowRight"].includes(e.key) ? 1 : -1);
+    if (!e.repeat) turn([current.menu?.page ? "ArrowDown" : "ArrowUp","ArrowRight"].includes(e.key) ? 1 : -1);
   }
 };
 $("knob").onpointerdown = e => {
   if (!e.isPrimary || e.button !== 0 || $("knob").disabled) return;
   $("knob").setPointerCapture(e.pointerId);
-  drag = { id:e.pointerId, y:e.clientY, start:Math.abs(current.cab.demand),
-           version:current.panelRevision, steps:0 };
+  drag = { id:e.pointerId, y:e.clientY, start:Math.abs(current.cab?.demand ?? 0),
+           version:current.panelRevision, screen:current.menu?.revision, steps:0 };
 };
 $("knob").onpointermove = e => {
   if (drag?.id !== e.pointerId) return;
-  drag.steps = Math.max(-40, Math.min(40, Math.trunc((drag.y - e.clientY) / 6)));
-  const target = Math.max(0, Math.min(1000, drag.start + drag.steps * 25));
+  drag.steps = Math.max(-40, Math.min(40, Math.trunc((drag.y - e.clientY) / (current.menu?.page ? 18 : 6))));
+  if (current.menu?.page) {
+    $("dialNote").textContent = "Scroll " + drag.steps + " · Release to apply";
+    return;
+  }
+  const target = Math.max(0, Math.min(1000, drag.start + drag.steps * (current.menu?.step ?? 25)));
   dialAngle(target);
   $("dialNote").textContent = "Release to request " + pct(reverse ? -target : target);
 };
 $("knob").onpointerup = e => {
   if (drag?.id !== e.pointerId) return;
-  const steps = drag.steps;
+  const steps = drag.steps, dragDistance = drag.y - e.clientY;
   cancelGesture();
   if (steps) turn(steps);
+  else if (Math.abs(dragDistance) < 5) navigateMenu("select");
 };
 $("knob").onlostpointercapture = $("knob").onpointercancel = cancelGesture;
 window.addEventListener("blur", cancelGesture);
