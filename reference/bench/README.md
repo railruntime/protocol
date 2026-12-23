@@ -39,6 +39,18 @@ Press **Menu** or tap the dial. Turn the dial or use − and + to highlight a ro
 
 Opening a menu leaves demand unchanged. Navigation never renews supervision. Zero, manual keepalive and emergency stop remain available during navigation under the usual control rules. Wait for each selection to appear before continuing. The [C++ menu](../cpp/menu.hpp) uses a screen revision alongside the control revision to reject stale input. These messages stay on the host.
 
+### Use a roster snapshot
+
+In RailRuntime Server open **Devices → Handheld**, select two to four in-service locomotives in slot order and download **handheld.json**. Run this from the protocol checkout with the file path on your computer.
+
+```sh
+python3 -B reference/bench/app.py --roster /path/to/handheld.json
+```
+
+The file replaces the numeric `--fleet` option. The simulator assigns one synthetic pairing to each entry. The cab shows the reporting mark, road number and classification. Each decoder starts with its own function labels, enabled slots, pulse timing, output routing and effects. Restarting the simulator keeps these settings. Layout maximum speed, acceleration, braking and momentum are displayed for reference only. The bench still sends direct demand.
+
+The versioned `railruntime.handheld.v1` JSON document contains a `locomotives` array with unique equipment IDs. No pairing secrets, motion authority or active functions are transferred. Use a fresh download and relaunch after roster changes, including service status changes. There is no ongoing server connection.
+
 ### Switch simulated locomotives
 
 Run `python3 -B reference/bench/app.py --fleet 3` from the protocol checkout. Choose two to four synthetic pairings. The handheld, slider, decoder console and radio fault controls all follow the selected locomotive shown in the cab header.

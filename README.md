@@ -14,6 +14,7 @@ Run `python3 -B reference/bench/app.py` to test a simulated locomotive from your
 
 Select [Handheld](reference/bench/README.md#virtual-handheld) to exercise the virtual rotary encoder, on-screen menus, direction switch, function keys and stop button.
 Use `python3 -B reference/bench/app.py --fleet 3` to [release and switch simulated locomotives](reference/bench/README.md#switch-simulated-locomotives) on one standalone handheld.
+[Load a server roster snapshot](reference/bench/README.md#use-a-roster-snapshot) with `--roster handheld.json` to exercise saved functions offline.
 
 Use [device diagnostics](reference/bench/README.md#device-diagnostics) to review reset causes, watchdog stops, frame counters and storage failures.
 

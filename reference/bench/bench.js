@@ -149,7 +149,7 @@ function menuScreen(s, active) {
       s.cab?.offer ? "Claim" : s.decoder?.inhibited ? "Selected" : "Stop first";
     const other = blocked || active || s.cab?.offer || !s.decoder?.inhibited ? "Locked" : "Choose";
     for (let i = 0; i < count; ++i)
-      row("Loco " + (i + 1), i === slot ? action : other, i === cursor);
+      row(s.fleet.names?.[i] ?? "Loco " + (i + 1), i === slot ? action : other, i === cursor);
   } else if (page === 2) {
     row("Paired decoder", active ? "Yours" : s.cab?.offer && s.control?.offered !== "web" ? "Select to claim" : "Await offer", true);
   } else if (page === 3) {
@@ -186,6 +186,13 @@ function panel(s, active) {
   $("handset").hidden = !portable;
   $("cabTitle").textContent = (portable ? "Handheld" : "Throttle") +
     (s.fleet ? " · Loco " + (s.fleet.slot + 1) : "");
+  const perf = s.fleet?.performance;
+  $("rosterInfo").hidden = !perf;
+  if (perf) {
+    $("rosterName").textContent = [s.fleet.names[s.fleet.slot], s.fleet.model].filter(Boolean).join(" · ");
+    $("rosterPerf").textContent = "Layout settings · Max " + perf.maximum + "% · Accel " +
+      perf.acceleration + "%/s · Brake " + perf.braking + "%/s · Momentum " + (perf.momentum ? "on" : "off");
+  }
   const browsing = !!s.menu?.page;
   $("switchPanel").disabled = browsing;
   if (!portable) return;

@@ -10,7 +10,9 @@ import time
 import unittest
 from unittest.mock import patch
 
-from bench.app import Bench, Handler
+from bench.app import Bench, Handler, load_roster
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 class Desktop(unittest.TestCase):
@@ -183,12 +185,37 @@ class Desktop(unittest.TestCase):
         b.parse("decoder", "RR BOOT decoder 1")
         self.assertEqual(b.snapshot()["diagnostics"]["decoder"], {"cause": "Power on"})
 
+    def test_roster_file(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fleet.json"
+            entries = [dict(id=str(i), reportingMark="PRR", roadNumber=str(i), classification="GP7",
+                            performance=dict(maximum=50, acceleration=8, braking=12, momentum=True),
+                            profile=[dict(label="Lamp", enabled=True, pulse=False)] * 8) for i in range(2)]
+            def load():
+                path.write_text(json.dumps(dict(format="railruntime.handheld.v1", locomotives=entries)))
+                return load_roster(path)
+            self.assertEqual(load()[1]["name"], "PRR 1")
+            entries[1]["id"] = "0"
+            with self.assertRaises(ValueError):
+                load()
+            entries[1]["id"] = "1"
+            entries[1]["performance"]["maximum"] = 101
+            with self.assertRaises(ValueError):
+                load()
+            entries[1]["performance"]["maximum"] = 50
+            entries[0]["profile"].pop()
+            with self.assertRaises(ValueError):
+                load()
+
     def test_fleet(self):
         with self.assertRaises(ValueError):
             Bench(False, fleet=2)
         with self.assertRaises(ValueError):
             Bench(True, web_control=True, fleet=2)
-        b = Bench(True, fleet=3)
+        roster = [dict(name=f"RR {i}", model="GP7", performance=dict(maximum=50 + i),
+                       profile=[dict(label=f"Lamp {i}", enabled=j == 0, output=i + 1, pulse=False)
+                                for j in range(8)]) for i in range(3)]
+        b = Bench(True, roster=roster)
 
         def wait(check):
             deadline = time.monotonic() + 3
@@ -219,6 +246,8 @@ class Desktop(unittest.TestCase):
             key()
             key()
             claim()
+            send("cab", "fn 0 1")
+            wait(lambda s: s["sample"] and s["sample"]["levels"][0] == 100)
             send("cab", "drive 300")
             wait(lambda s: s["cab"]["demand"] == 300)
             key()
@@ -238,6 +267,10 @@ class Desktop(unittest.TestCase):
             with self.assertRaises(ValueError):
                 b.write("cab", "drive 100", generation=first)
             claim()
+            self.assertEqual(second["profile"][0]["label"], "Lamp 1")
+            self.assertEqual(second["fleet"]["performance"]["maximum"], 51)
+            send("cab", "fn 0 1")
+            wait(lambda s: s["sample"] and s["sample"]["levels"][:2] == [0, 100])
             send("link", "replies")
             wait(lambda s: s["link"] == "replies")
             key()

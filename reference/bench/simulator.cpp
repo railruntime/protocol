@@ -9,16 +9,37 @@
 
 using namespace railruntime::wireless;
 
+struct Settings {
+    railruntime::control::FunctionProfile profile{};
+    railruntime::control::OutputMap routes{};
+    railruntime::control::Effects effects{};
+
+    bool read(std::istream& input) {
+        for (auto& slot : profile) input >> slot;
+        for (auto& channel : routes) input >> channel;
+        for (auto& e : effects) input >> e.mode >> e.brightness >> e.interval >> e.partner;
+        return static_cast<bool>(input);
+    }
+    bool apply(SimulatedDecoder& decoder) const {
+        return decoder.configure(profile, routes, effects);
+    }
+};
+
 int main(int argc, char** argv) {
     using railruntime::simulation::Link;
     railruntime::simulation::Fleet fleet;
-    if (argc == 2 && argv[1][0] >= '1' && argv[1][0] <= '4' && !argv[1][1])
+    if (argc >= 2 && argv[1][0] >= '1' && argv[1][0] <= '4' && !argv[1][1])
         fleet.count = argv[1][0] - '0';
     bool ready = false;
     std::uint32_t epoch = 0;
-    std::optional<railruntime::control::FunctionProfile> installed;
-    auto installed_routes = railruntime::control::identity;
-    railruntime::control::Effects installed_effects{};
+    std::array<std::optional<Settings>, 4> installed;
+    if (argc > 2) {
+        if (static_cast<unsigned>(argc) != fleet.count + 2) return 1;
+        for (unsigned i = 0; i < fleet.count; ++i) {
+            std::istringstream input(argv[i + 2]);
+            if (!installed[i].emplace().read(input)) return 1;
+        }
+    }
     Reporter reporter;
     railruntime::simulation::Ownership control;
     const auto start = std::chrono::steady_clock::now();
@@ -47,7 +68,8 @@ int main(int argc, char** argv) {
             } else {
                 fleet.restart(++epoch);
                 ready = true;
-                if (installed) fleet.current().decoder.configure(*installed, installed_routes, installed_effects);
+                for (unsigned i = 0; i < fleet.count; ++i)
+                    if (installed[i] && !installed[i]->apply(fleet.links[i]->decoder)) return 1;
             }
         }
         if (!ready) {
@@ -73,18 +95,10 @@ int main(int argc, char** argv) {
             std::istringstream input(line.substr(15));
             Tick version{};
             std::string id;
-            railruntime::control::FunctionProfile profile{};
-            input >> version >> id;
-            for (auto& slot : profile) input >> slot;
-            railruntime::control::OutputMap routes{};
-            for (auto& channel : routes) input >> channel;
-            railruntime::control::Effects effects{};
-            for (auto& e : effects) input >> e.mode >> e.brightness >> e.interval >> e.partner;
-            if (input && version == control.revision &&
-                radio.cab.display() != Display::uncertain && radio.decoder.configure(profile, routes, effects)) {
-                installed = profile;
-                installed_routes = routes;
-                installed_effects = effects;
+            Settings settings;
+            if (input >> version >> id && settings.read(input) && version == control.revision &&
+                radio.cab.display() != Display::uncertain && settings.apply(radio.decoder)) {
+                installed[fleet.selected] = settings;
                 ++control.revision;
                 std::printf("RR PROFILE %s\n", id.c_str());
                 next = now;
@@ -103,7 +117,8 @@ int main(int argc, char** argv) {
             int delta{};
             if ((input >> version >> screen >> key >> delta) &&
                 fleet.navigate(control, version, screen, key, delta,
-                    installed.value_or(railruntime::control::FunctionProfile{0, 0, 1000}), now)) {
+                    installed[fleet.selected] ? installed[fleet.selected]->profile :
+                    railruntime::control::FunctionProfile{0, 0, 1000}, now)) {
                 reporter = Reporter{};
                 next = now;
                 // Publish the new slot on the next tick without leaking old reports.

@@ -29,8 +29,41 @@ COMMANDS = {"bench": {"restart", "storage"}, "decoder": {"offer", "stop", "trip"
             "cab": {"claim", "keep", "stop"}, "link": {"on", "off", "commands", "replies", "telemetry"}}
 
 
+def load_roster(path):
+    with path.open("rb") as source:
+        raw = source.read(65537)
+    if len(raw) > 65536:
+        raise ValueError
+    data = json.loads(raw)
+    if not isinstance(data, dict) or data.get("format") != "railruntime.handheld.v1":
+        raise ValueError
+    entries = data["locomotives"]
+    if not isinstance(entries, list) or not 2 <= len(entries) <= 4:
+        raise ValueError
+    seen = set()
+    roster = []
+    for entry in entries:
+        identity = entry["id"]
+        if not isinstance(identity, str) or not identity.strip() or identity in seen:
+            raise ValueError
+        seen.add(identity)
+        mark, number, model = (entry[k] for k in ("reportingMark", "roadNumber", "classification"))
+        if any(not isinstance(v, str) or len(v) > n for v, n in ((mark, 16), (number, 32), (model, 80))) or not number.strip():
+            raise ValueError
+        perf = entry["performance"]
+        if type(perf["momentum"]) is not bool or any(
+                type(perf[k]) is not int or not 1 <= perf[k] <= 100 for k in ("maximum", "acceleration", "braking")):
+            raise ValueError
+        Bench.profile_args(entry["profile"])
+        roster.append(dict(name=f"{mark} {number}".strip(), model=model, profile=entry["profile"], performance=perf))
+    return roster
+
+
 class Bench:
-    def __init__(self, simulated, web_control=False, fleet=1):
+    def __init__(self, simulated, web_control=False, fleet=1, roster=None):
+        self.roster = roster
+        if roster is not None:
+            fleet = len(roster)
         if fleet not in range(1, 5) or (fleet > 1 and (not simulated or web_control)):
             raise ValueError
         self.fleet = fleet
@@ -117,6 +150,8 @@ class Bench:
                         self.watermark = (0, 0)
                         self.control = self.menu = None
                         self.diagnostics = {"decoder": {}, "cab": {}}
+                        if self.roster:
+                            self.profile = self.roster[slot]["profile"]
                         self.event("host", f"Selected locomotive {slot + 1}")
                     self.selection = dict(generation=generation, slot=slot, count=self.fleet,
                                           blocked=bool(blocked))
@@ -225,6 +260,11 @@ class Bench:
                     result["age"] = int(age * 1000) if result[key] else None
             if self.selection and not signed:
                 result["fleet"] = self.selection.copy()
+                if self.roster:
+                    result["fleet"]["names"] = [e["name"] for e in self.roster]
+                    entry = self.roster[self.selection["slot"]]
+                    result["fleet"].update(model=entry["model"], performance=entry["performance"])
+                    result["profile"] = self.profile
             if self.control and not signed and result["cab"] and result["decoder"]:
                 result["panelRevision"] = self.control["revision"]
                 result["menu"] = self.menu
@@ -242,6 +282,16 @@ class Bench:
         # Called with writes and state locked. Only numbers and a digest reach stdin.
         key, slots = data["profileId"], data["profile"]
         if not re.fullmatch("[a-f0-9]{64}", key) or not isinstance(slots, list) or len(slots) != 8:
+            raise ValueError
+        args = self.profile_args(slots)
+        self.pending_profile = (key, slots)
+        line = f'effect-profile {self.control["revision"]} {key} {args}\n'.encode("ascii")
+        if self.ports["host"].write(line) != len(line):
+            raise OSError("short write")
+
+    @staticmethod
+    def profile_args(slots):
+        if not isinstance(slots, list) or len(slots) != 8:
             raise ValueError
         durations = []
         channels = []
@@ -276,10 +326,7 @@ class Bench:
                 used.add(channel)
             channels.append(str(channel))
             durations.append(str(-1 if not slot["enabled"] else ms if slot["pulse"] else 0))
-        self.pending_profile = (key, slots)
-        line = f'effect-profile {self.control["revision"]} {key} {" ".join(durations + channels + effects)}\n'.encode("ascii")
-        if self.ports["host"].write(line) != len(line):
-            raise OSError("short write")
+        return " ".join(durations + channels + effects)
 
     def remote(self, data, proof):
         if not self.web_control:
@@ -398,7 +445,8 @@ class Bench:
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-I", cpp,
                             ROOT / "simulator.cpp", cpp / "wire.cpp", cpp / "control.cpp",
                             "-lcrypto", "-o", exe], check=True)
-            child = stack.enter_context(subprocess.Popen([exe, str(self.fleet)], stdin=subprocess.PIPE,
+            profiles = [self.profile_args(e["profile"]) for e in self.roster or []]
+            child = stack.enter_context(subprocess.Popen([exe, str(self.fleet), *profiles], stdin=subprocess.PIPE,
                                                         stdout=subprocess.PIPE, bufsize=0))
             stack.callback(shutdown)
             self.ports["host"] = child.stdin
@@ -502,9 +550,15 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--web-control", action="store_true")
-    parser.add_argument("--fleet", type=int, choices=range(1, 5), default=1,
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--roster", type=Path, help="handheld.json exported from Devices")
+    group.add_argument("--fleet", type=int, choices=range(1, 5), default=1,
                         help="number of paired locomotives in a standalone host simulation")
     args = parser.parse_args()
+    try:
+        roster = load_roster(args.roster) if args.roster else None
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        parser.error("Cannot read handheld roster. Export two to four locomotives from Devices.")
     if bool(args.decoder) != bool(args.throttle) or (args.decoder and args.decoder == args.throttle):
         parser.error("Specify two distinct serial ports or neither.")
     with ExitStack() as stack:
@@ -517,11 +571,11 @@ def main():
             parser.error("RAILRUNTIME_BENCH_KEY must contain 64 lowercase hex characters")
         if args.web_control and not key:
             parser.error("--web-control requires a keyed simulator without serial ports")
-        if args.fleet > 1 and (args.decoder or key or args.web_control):
-            parser.error("--fleet requires a standalone host without serial ports or server monitoring")
+        if (args.fleet > 1 or roster) and (args.decoder or key or args.web_control):
+            parser.error("Fleet simulation requires a standalone host without serial ports or server monitoring")
         server.monitor_key = bytes.fromhex(key)
         server.instance = secrets.token_hex(16)
-        server.bench = Bench(not args.decoder, args.web_control, args.fleet)
+        server.bench = Bench(not args.decoder, args.web_control, args.fleet, roster)
         server.bench.start(stack, args.decoder, args.throttle)
         server.server_activate()
         url = "http://" + server.host
