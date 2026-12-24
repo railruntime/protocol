@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """RailRuntime bench. Local simulator by default, or two wired diagnostic consoles."""
 import argparse
+import queue
+import sqlite3
+from contextlib import closing
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
 from urllib.parse import urlencode, urlsplit
 from hashlib import sha256
@@ -231,6 +234,65 @@ class RosterSync:
             bench.stopping.wait(5)
 
 
+class Journal:
+    """One persistent stream per keyed host. Disk I/O never holds the cab lock."""
+    def __init__(self, path, device):
+        self.path = path
+        self.pending = queue.Queue(512)
+        self.lost = 0
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS identity(device TEXT, stream TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT, "
+                       "at INTEGER, profile TEXT, message TEXT)")
+            row = db.execute("SELECT device,stream FROM identity").fetchone()
+            if not row:
+                row = (device, secrets.token_hex(16))
+                db.execute("INSERT INTO identity VALUES (?,?)", row)
+            if row[0] != device:
+                raise ValueError("Journal belongs to another bench key")
+            self.stream = row[1]
+
+    def record(self, profile, message):
+        try:
+            if self.lost:
+                self.pending.put_nowait((time.time_ns() // 1000000, "", f"Journal lost {self.lost} events"))
+                self.lost = 0
+            self.pending.put_nowait((time.time_ns() // 1000000, profile, message[:160]))
+        except queue.Full:
+            self.lost += 1
+
+    def start(self, stack):
+        done = threading.Event()
+
+        def write():
+            while not done.is_set() or not self.pending.empty():
+                try:
+                    item = self.pending.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                while True:
+                    try:
+                        with closing(sqlite3.connect(self.path, timeout=0.25)) as db, db:
+                            db.execute("INSERT INTO events(at,profile,message) VALUES (?,?,?)", item)
+                            db.execute("DELETE FROM events WHERE seq <= last_insert_rowid()-4096")
+                        break
+                    except sqlite3.Error as err:
+                        print("Journal write failed:", err, flush=True)
+                        if done.wait(2):
+                            return
+
+        worker = threading.Thread(target=write, daemon=True)
+        worker.start()
+        stack.callback(worker.join, 3)
+        stack.callback(done.set)
+
+    def page(self, stream, after):
+        with closing(sqlite3.connect(self.path, timeout=0.2)) as db:
+            rows = db.execute("SELECT seq,at,profile,message FROM events WHERE seq>? ORDER BY seq LIMIT 32",
+                              (after if stream == self.stream else 0,)).fetchall()
+        return dict(stream=self.stream, events=[dict(seq=n, at=t, profile=p, message=m) for n, t, p, m in rows])
+
+
 class Bench:
     def __init__(self, simulated, web_control=False, fleet=1, roster=None, sync=None):
         self.sync = sync
@@ -259,6 +321,8 @@ class Bench:
         self.check_lock = threading.Lock()
         self.lock = threading.Lock()
         self.writes = threading.Lock()
+        self.journal = None
+        self.moving_since = None
         self.events = deque(maxlen=100)
         self.samples = deque(maxlen=60)
         self.speeds = deque(maxlen=600)
@@ -271,6 +335,8 @@ class Bench:
         self.event("bench", "Host simulation started" if simulated else "Waiting for both serial consoles")
 
     def event(self, source, message):
+        if self.journal and source in ("decoder", "link", "host"):
+            self.journal.record(self.profile_id, source + " · " + message)
         self.events.appendleft([time.strftime("%H:%M:%S"), source, message])
 
     def diagnostic(self, source, line):
@@ -461,6 +527,13 @@ class Bench:
                         if data["state"] == "accepted":
                             label += f" · acknowledged {percent}"
                         self.event(key, label)
+                if key == "decoder" and self.journal and "speed" in data:
+                    if data["speed"] and self.moving_since is None:
+                        self.moving_since = now
+                        self.event("decoder", "Motion started")
+                    elif not data["speed"] and self.moving_since is not None:
+                        self.event("decoder", f"Motion ended · {now - self.moving_since:.1f} s")
+                        self.moving_since = None
                 self.latest[key] = (now, data)
                 return
 
@@ -836,6 +909,27 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Host") != self.server.host:
             return self.send_error(403)
+        if self.path.startswith("/journal/") and getattr(self.server, "journal", None):
+            challenge = self.headers.get("X-Rail-Challenge", "")
+            match = re.fullmatch(r"/journal/([a-f0-9]{32}|-)/([0-9]{1,18})", self.path)
+            if not match or not re.fullmatch("[a-f0-9]{32}", challenge):
+                return self.send_error(400)
+            key = self.server.monitor_key
+            scope = (challenge + self.path).encode()
+            proof = hmac.digest(key, b"read:" + scope, "sha256").hex()
+            if not hmac.compare_digest(proof, self.headers.get("X-Rail-Read", "")):
+                return self.send_error(403)
+            try:
+                data = json.dumps(self.server.journal.page(match[1], int(match[2]))).encode()
+            except sqlite3.Error:
+                return self.send_error(503)
+            self.send_response(200)
+            self.send_header("X-Rail-Proof", hmac.digest(key, b"page:" + scope + data, "sha256").hex())
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
         if self.path == "/observation" and self.server.monitor_key:
             challenge = self.headers.get("X-Rail-Challenge", "")
             if not re.fullmatch("[0-9a-f]{32}", challenge):
@@ -845,6 +939,8 @@ class Handler(BaseHTTPRequestHandler):
             observation.update(instance=self.server.instance, control=state.get("control"),
                                ready=bool(state["decoder"] and state["cab"]),
                                trip=bool(state["decoder"] and state["decoder"]["trip"]))
+            if getattr(self.server, "journal", None):
+                observation["journal"] = self.server.journal.stream
             data = json.dumps(observation).encode()
             proof = hmac.digest(self.server.monitor_key, challenge.encode() + data, "sha256")
             self.send_response(200)
@@ -910,6 +1006,7 @@ def main():
     parser.add_argument("--throttle")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--journal", type=Path, help="persistent local SQLite history for a web-enabled simulator")
     parser.add_argument("--web-control", action="store_true")
     parser.add_argument("--sync", metavar="ORIGIN", help="refresh exported slots from the server")
     group = parser.add_mutually_exclusive_group()
@@ -950,6 +1047,16 @@ def main():
         server.bench = Bench(not args.decoder, args.web_control, args.fleet, roster, sync)
         if args.web_control:
             server.bench.peer_suffix = sha256(server.monitor_key).hexdigest()[:11]
+        if args.journal:
+            if not args.web_control:
+                parser.error("--journal requires --web-control")
+            try:
+                server.journal = Journal(args.journal, sha256(server.monitor_key).hexdigest())
+            except (ValueError, sqlite3.Error) as err:
+                parser.error(str(err))
+            server.journal.start(stack)
+            server.bench.journal = server.journal
+            server.journal.record("", "Simulator started")
         server.bench.start(stack, args.decoder, args.throttle)
         server.server_activate()
         url = "http://" + server.host

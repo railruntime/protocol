@@ -1,6 +1,8 @@
 # Shared communication roadmap
 
 ## Now
+Web-enabled benches support a bounded [offline journal](reference/bench/README.md#offline-journal). Test storage limits and power loss separately before any embedded implementation.
+
 
 The standalone host suite exports v2 evidence with stable check IDs, settings and executable fingerprints and an independent speed reference. Keep the server importer and suite revision aligned when changing coverage.
 

@@ -241,3 +241,11 @@ Launchers advertise `control.outputEffects`. The optional JSON properties are `b
 For each new telemetry sample received by the simulated cab, the host reporter appends eight three-digit channel levels. The signed bridge exposes these as `sample.levels` in OUT 1–8 order. A dark phase can have an active logical bit. Levels may miss short phases or appear constant when sampling repeats at the same phase. These diagnostics are local to the simulator and are absent from radio and USB telemetry.
 
 The simulator rejects changes during motion, a trip, uncertain communication or a revision mismatch. Accepted changes clear all outputs without renewing the watchdog. The handheld switches labels only after decoder confirmation. The signed observation echoes the applied fingerprint as `control.profileId`. Configuration survives simulated reboots in the running process. Restarting the launcher needs a new server sync. The radio command and function mask formats are unchanged. Persistent device provisioning is outside this host simulation.
+
+## Offline journal
+
+For a keyed local simulator add `--web-control --journal /private/path/yard.sqlite`. Use a private directory and a separate file per bench. Reuse the file and key after restarting. A different key needs a fresh file. The journal is optional and unavailable in wired diagnostic mode.
+
+A background writer retains the last 4096 events in SQLite. A bounded queue keeps storage delays off the control path. Abrupt power loss can lose pending writes. Overflow is reported on the next successful enqueue. Motion duration measures completed simulated motion intervals using the monotonic clock. An interrupted run has no inferred end. The controller type identifies an interface, not a person.
+
+Signed observations advertise a random 32-hex stream ID. The local server reads up to 32 rows after its committed sequence with GET /journal/{stream}/{after}. X-Rail-Challenge is a fresh 32-hex nonce. X-Rail-Read authenticates the bytes of `read:` followed by nonce and path. X-Rail-Proof authenticates `page:` followed by nonce, path and raw response bytes. Both use hex HMAC-SHA256 with the monitor key. Each event carries seq, at (Unix milliseconds), profile (confirmed configuration digest) and message. Reading never deletes data or renews control.

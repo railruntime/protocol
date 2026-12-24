@@ -1,6 +1,8 @@
 # RailRuntime — Shared communication
 
 Define transport-independent device contracts. ESP-NOW is a first candidate without assumed mesh routing. Keep logical device IDs independent of radio addresses.
+Enable the optional [offline journal](reference/bench/README.md#offline-journal) to recover host simulator history after a server outage.
+
 
 See [firmware identification](FIRMWARE.md) for the pairing and wireless diagnostic version report.
 

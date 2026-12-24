@@ -10,12 +10,31 @@ import time
 import unittest
 from unittest.mock import patch
 
-from bench.app import expected_speed, Bench, Handler, load_roster, RosterSync, parse_roster
+from bench.app import Journal, expected_speed, Bench, Handler, load_roster, RosterSync, parse_roster
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
 class Desktop(unittest.TestCase):
+    def test_journal_restart_and_identity(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "events.db"
+            journal = Journal(path, "a")
+            with ExitStack() as stack:
+                journal.start(stack)
+                for i in range(36):
+                    journal.record("p", str(i))
+            resumed = Journal(path, "a")
+            self.assertEqual(resumed.stream, journal.stream)
+            first = resumed.page(journal.stream, 0)["events"]
+            self.assertEqual(len(first), 32)
+            self.assertEqual(first[0]["message"], "0")
+            second = resumed.page(journal.stream, first[-1]["seq"])["events"]
+            self.assertEqual([e["message"] for e in second], ["32", "33", "34", "35"])
+            self.assertEqual(resumed.page(journal.stream, 36)["events"], [])
+            with self.assertRaises(ValueError):
+                Journal(path, "other")
+
     def test_monitor_endpoint(self):
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
             server.host = f"127.0.0.1:{server.server_port}"
