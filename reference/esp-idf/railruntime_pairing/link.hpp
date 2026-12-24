@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-#include "pairing.hpp"
+#include "storage.hpp"
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_now.h"
@@ -18,32 +18,30 @@
 
 namespace railruntime::pairing {
 namespace transport {
-struct Store {
+struct Nvs {
     nvs_handle_t handle{};
-    bool save(const Record& r) {
-        Record check{};
-        std::size_t size = sizeof check;
-        return nvs_set_blob(handle, "identity", &r, sizeof r) == ESP_OK &&
-               nvs_commit(handle) == ESP_OK &&
-               nvs_get_blob(handle, "identity", &check, &size) == ESP_OK &&
-               size == sizeof r && std::memcmp(&r, &check, size) == 0;
+    storage::Read read(storage::Image& image) {
+        std::size_t size = image.size();
+        const auto status = nvs_get_blob(handle, "identity", image.data(), &size);
+        if (status == ESP_ERR_NVS_NOT_FOUND) return storage::Read::missing;
+        return status == ESP_OK && size == image.size() ? storage::Read::ok : storage::Read::error;
     }
-    bool load(Record& r, Role role, const Address& mac) {
-        if (nvs_open("rr_pair", NVS_READWRITE, &handle) != ESP_OK) return false;
-        std::size_t size = sizeof r;
-        const auto status = nvs_get_blob(handle, "identity", &r, &size);
-        if (status == ESP_ERR_NVS_NOT_FOUND) {
-            r.local.role = role;
-            r.local.mac = mac;
-            std::uint8_t random[12];
-            esp_fill_random(random, sizeof random);
-            for (unsigned i = 0; i < 12; ++i)
-                r.local.id[i] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[random[i] & 31];
-            return valid(r, role, mac) && save(r);
-        }
-        return status == ESP_OK && size == sizeof r && valid(r, role, mac);
+    bool write(const storage::Image& image) {
+        return nvs_set_blob(handle, "identity", image.data(), image.size()) == ESP_OK;
     }
+    bool commit() { return nvs_commit(handle) == ESP_OK; }
 };
+
+using Store = storage::Store<Nvs>;
+
+inline Id generate_id() {
+    Id id{};
+    std::uint8_t random[12];
+    esp_fill_random(random, sizeof random);
+    for (unsigned i = 0; i < 12; ++i)
+        id[i] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[random[i] & 31];
+    return id;
+}
 
 struct Mac {
     static constexpr auto algorithm = PSA_ALG_HMAC(PSA_ALG_SHA_256);
@@ -122,7 +120,8 @@ inline bool start(Role role, Store& store, Record& record) {
         std::puts("RR CONSOLE_ERROR");
         return false;
     }
-    if (!store.load(record, role, station)) {
+    if (nvs_open("rr_pair", NVS_READWRITE, &store.backend.handle) != ESP_OK ||
+        !store.load(record, role, station, generate_id)) {
         std::puts("RR STORAGE_ERROR");
         return false;
     }

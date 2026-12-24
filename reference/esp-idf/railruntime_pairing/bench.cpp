@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "firmware.hpp"
 #include "bench.hpp"
 #include "link.hpp"
 
@@ -16,6 +17,10 @@ void report(const Record& r, bool verified) {
 
 // Only the local wired console may change bindings. No key material is printed.
 Change command(std::string_view line, Store& store, Record& r, bool verified) {
+    if (line == "RR VERSION") {
+        firmware(r.local.role, "pairing");
+        return Change::rejected;
+    }
     if (line == "RR INFO") {
         report(r, verified);
         return Change::rejected;
@@ -56,6 +61,7 @@ Change console(Store& store, Record& r, bool verified) {
 }  // namespace
 
 void run(Role role) {
+    firmware(role, "pairing");
     Store store;
     Record record{};
     if (!start(role, store, record)) return;

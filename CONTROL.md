@@ -16,10 +16,10 @@ A sequence number detects reordering but cannot date a never-delivered packet. A
 | sender, target | Stable logical identifiers for the throttle and decoder, independent of transport addresses. |
 | boot | Fresh decoder incarnation. Never reuse after reboot. |
 | request_id | Unique request correlation ID per throttle and decoder boot, preserved on retransmission. |
-| kind | Claim, Drive, Heartbeat or Stop. |
+| kind | Claim, Drive, Set function, Heartbeat or Stop. |
 | session | Decoder-issued exclusive grant ID within this boot. Zero for Claim and Stop. |
 | ticket | Single-use challenge within this boot. Zero for Stop. |
-| demand | Drive only. Signed integer from −1000 to +1000 in thousandths of full requested output. Positive means locomotive forward, negative reverse, zero requests no drive. |
+| demand | For Set function this field holds the [absolute output code](WIRE.md#set-function). For Drive it holds a signed integer from −1000 to +1000 in thousandths of full requested output. Positive means locomotive forward, negative reverse, zero requests no drive. |
 
 The reference represents absent demand by zero. Identifiers and counters are abstract. A real binding must prevent reuse, including at counter exhaustion, by inhibiting and changing incarnation before wrap. Authenticate the whole message and bind the sender to a provisioned identity before processing. The model injects that identity out of band. Message fields alone never prove identity.
 
@@ -28,7 +28,7 @@ The reference represents absent demand by zero. Identifiers and counters are abs
 1. **Discover.** Observe the logical ID, boot and inhibited state. Discovery cannot grant control. A trusted local authorization action opens a short claim window for one provisioned throttle. Its offer names the peer, boot and initial ticket. This abstracts the operator action without selecting pairing hardware.
 2. **Claim.** The selected throttle explicitly accepts that ticket. The decoder consumes it and issues a session with demand zero. The response includes the next ticket. No stored target transfers to this session.
 3. **Drive.** Send an absolute demand using the current ticket. Reversal requires a zero request followed by independent local confirmation of standstill. An unsafe direction request from the owner on a valid ticket cancels the grant. Later feedback cannot make a replay valid. Unknown motion blocks direction changes. The model accepts a first direction only with confirmed standstill.
-4. **Heartbeat.** Renew supervision without changing demand. Only the owner may send Drive or Heartbeat. Allow one pending request. Loss of an acknowledgement means uncertainty. Stop sending ordinary updates until reconciled. This prototype uses stop and reacquisition for recovery.
+4. **Heartbeat.** Renew supervision without changing demand. Only the owner may send Drive, Set function or Heartbeat. Set function renews supervision without changing motor demand. Inhibit clears all outputs, including timed pulses. Allow one pending request. Loss of an acknowledgement means uncertainty. Stop sending ordinary updates until reconciled. This prototype uses stop and reacquisition for recovery.
 5. **Stop.** Any provisioned stop-authorized peer may inhibit this decoder in its current boot, regardless of ownership, ticket or session. Cancel outstanding offers and grants. Repeated stops remain effective, including a delayed stop after a new grant in that boot. A stop never enables motion. A local fault or stop bypasses the network entirely.
 6. **Recover.** Clearing a local trip, receiving traffic or restoring power cannot restore a grant. Require fresh local authorization, explicit Claim and a new Drive. Throttle restart discards the target and all pending requests.
 

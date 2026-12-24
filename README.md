@@ -1,14 +1,45 @@
 # RailRuntime — Shared communication
 
 Define transport-independent device contracts. ESP-NOW is a first candidate without assumed mesh routing. Keep logical device IDs independent of radio addresses.
+Enable the optional [offline journal](reference/bench/README.md#offline-journal) to recover host simulator history after a server outage.
+
+
+See [firmware identification](FIRMWARE.md) for the pairing and wireless diagnostic version report.
+
+The [desktop bench](reference/bench/README.md#browser-control-and-handoff) supports separate simulated handheld and web gateway peers, targeted transfers and independent stop requests. Physical pairing remains single-peer.
+
+## Rehearse device setup
+
+Run `python3 -B reference/pair.py rehearse` to practice pairing, checking identities and recovering from a partial revocation without boards. The [wired setup guide](PAIRING.md#operator-workflow) covers saving a local identity file and checking both consoles after reboot.
 
 ## Try the desktop bench
 
-Run `python3 -B reference/bench/app.py` to test a simulated locomotive from your browser. Use Python 3.10+, a C++17 compiler and OpenSSL development files. The [bench guide](reference/bench/README.md) covers simulated radio loss, trace export and connecting two serial consoles.
+Run `python3 -B reference/bench/app.py` to test a simulated locomotive from your browser. Use Python 3.10+, a C++17 compiler and OpenSSL development files. The [bench guide](reference/bench/README.md) covers selective command, reply and telemetry loss, trace export and connecting two serial consoles.
+
+Select [Handheld](reference/bench/README.md#virtual-handheld) to exercise the virtual rotary encoder, on-screen menus, direction switch, function keys and stop button.
+Use `python3 -B reference/bench/app.py --fleet 3` to [release and switch simulated locomotives](reference/bench/README.md#switch-simulated-locomotives) on one standalone handheld.
+[Load a server roster snapshot](reference/bench/README.md#use-a-roster-snapshot) with `--roster handheld.json` to exercise saved functions offline. Compare [simulated speed and momentum](reference/bench/README.md#simulated-speed-and-momentum) with reported demand.
+Add [automatic roster refresh](reference/bench/README.md#automatic-roster-refresh) with `--sync` to cache confirmed changes for offline restarts.
+[Drive a saved consist](reference/bench/README.md#drive-a-saved-consist) and test independent radio failures on two to four simulated decoders.
+Use [host profile synchronization](reference/bench/README.md#host-profile-synchronization) to apply the same locomotive functions, performance and calibration to both controllers on a web-enabled bench.
+[Match simulated locomotive speeds](reference/bench/README.md#speed-matching) with individual curves and direction compensation.
+[Commission a simulated locomotive](reference/bench/README.md#commission-a-simulated-locomotive) and save a v2 JSON report with named checks, build and settings fingerprints, and independently calculated speed expectations.
+
+Use [device diagnostics](reference/bench/README.md#device-diagnostics) to review reset causes, watchdog stops, frame counters and storage failures.
+
+The [randomized radio stress test](reference/bench/README.md#randomized-radio-stress-test) runs 2,000 seeded sessions in the host suite. Replay individual failures without boards.
+
+See [power loss and recovery](PAIRING.md#power-loss-and-recovery) before combining pairing and wireless images. The experimental storage format has changed.
+
+The [optional observation endpoint](reference/bench/README.md#optional-server-observation) feeds the native server monitor in host simulation mode.
+
+[Browser control and handoff](reference/bench/README.md#browser-control-and-handoff) are opt-in and limited to the host simulator.
+
+[Locomotive functions](reference/bench/README.md#locomotive-functions) use decoder-reported state on both operator interfaces. Web-enabled host benches synchronize customized locomotive profiles including output assignments and decoder-timed lighting effects.
 
 ## Status
 
-[Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [ten interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. The [C++ control model](reference/cpp/README.md#standalone-control) runs both endpoints without a hub or server. Run the host tests from this directory with Python 3.10+ and a C++17 compiler with OpenSSL development files (libssl-dev on Ubuntu).
+[Direct locomotive control](CONTROL.md) is a draft with a [host simulation](reference/README.md). The [binary packet draft](WIRE.md) includes [thirteen interoperability vectors](vectors.json) for independent implementations. The [portable C++17 codec](reference/cpp/README.md) shares fixtures with Python. The [C++ control model](reference/cpp/README.md#standalone-control) runs both endpoints without a hub or server. Run the host tests from this directory with Python 3.10+ and a C++17 compiler with OpenSSL development files (libssl-dev on Ubuntu).
 
 ```sh
 python3 -B -m unittest discover -s reference -v

@@ -12,7 +12,7 @@ from wire import RESULTS, Telemetry, decode, encode
 
 ROOT = Path(__file__).resolve().parent
 EXAMPLES = ("offer", "claim", "granted", "reverse", "drive_ack", "duplicate",
-            "heartbeat", "stop", "telemetry", "trip")
+            "heartbeat", "stop", "telemetry", "trip", "lamp", "lamp_ack", "functions")
 
 
 def corpus(vectors):
@@ -54,8 +54,21 @@ class CppWire(unittest.TestCase):
                            cwd=ROOT / "cpp", check=True)
             return subprocess.check_output([runner], input=stdin).decode("ascii").splitlines()
 
+    def test_random_radio_sessions(self):
+        summary, = self.run_cpp(["wire.cpp", "control.cpp", "../bench/stress.cpp", "-lcrypto"])
+        counts = dict(item.split("=") for item in summary.split())
+        self.assertEqual(int(counts["sessions"]), 2000)
+        for key in ("lost", "duplicated", "reordered", "delivered"):
+            self.assertGreater(int(counts[key]), 0)
+
+    def test_link_failures(self):
+        self.run_cpp(["wire.cpp", "control.cpp", "../bench/test_link.cpp", "-lcrypto"])
+
     def test_wireless(self):
         self.run_cpp(["wire.cpp", "control.cpp", "test_wireless.cpp", "-lcrypto"])
+
+    def test_persistent_storage(self):
+        self.run_cpp(["wire.cpp", "control.cpp", "test_storage.cpp", "-lcrypto"])
 
     def test_pairing(self):
         self.run_cpp(["test_pairing.cpp", "-lcrypto"])

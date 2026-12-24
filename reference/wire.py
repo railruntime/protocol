@@ -13,7 +13,7 @@ ECHO = Struct(">BBQ")
 STATE = Struct(">QQh")
 OFFER = Struct(">Q")
 SAMPLE = Struct(">QQhBB")
-KINDS = {1: "claim", 2: "drive", 3: "heartbeat", 4: "stop"}
+KINDS = {1: "claim", 2: "drive", 3: "heartbeat", 4: "stop", 8: "function"}
 CODES = {name: code for code, name in KINDS.items()}
 RESULTS = ("accepted", "identity", "target", "format", "version", "boot",
            "kind", "demand", "ticket", "offer", "session", "direction")
@@ -37,6 +37,7 @@ class Telemetry:
     demand: int
     motion: int  # 0 unknown, 1 stationary, 2 moving
     tripped: bool
+    functions: int | None = None
 
 
 def require(condition):
@@ -66,9 +67,12 @@ def header(kind, sender, target, boot):
 
 def command(r):
     require(type(r.version) is int and r.version == 1 and r.kind in CODES)
-    require((number(r.session) > 0) == (r.kind in ("drive", "heartbeat")))
+    require((number(r.session) > 0) == (r.kind in ("drive", "heartbeat", "function")))
     require((number(r.ticket) > 0) == (r.kind != "stop"))
-    require(demand(r.demand) == 0 or r.kind == "drive")
+    if r.kind == "function":
+        require(0 <= demand(r.demand) <= 15)
+    else:
+        require(demand(r.demand) == 0 or r.kind == "drive")
     return COMMAND.pack(number(r.request_id, 1), r.session, r.ticket, r.demand)
 
 
@@ -85,6 +89,9 @@ def encode(message):
         require(m.session or not m.demand)
         body = SAMPLE.pack(number(m.sequence, 1), number(m.session),
                            demand(m.demand), m.motion, m.tripped)
+        if m.functions is not None:
+            require(number(m.functions) <= 255 and (m.session or not m.functions))
+            return header(9, m.sender, m.target, m.boot) + body + bytes([m.functions])
         return header(7, m.sender, m.target, m.boot) + body
     if isinstance(m, Reply):
         r = m.request
@@ -95,7 +102,7 @@ def encode(message):
                 require(not (m.session or m.ticket or m.demand))
             else:
                 require(m.session == (r.session or r.ticket) and m.ticket > r.ticket)
-                require(r.kind == "heartbeat" or m.demand == r.demand)
+                require(r.kind in ("heartbeat", "function") or m.demand == r.demand)
         else:
             require(m.ticket == 0)
         require(m.session or not m.demand)
@@ -127,10 +134,11 @@ def decode(data):
         original = Request(target, sender, original_boot, KINDS[op], session,
                            ticket, value, version, rid)
         m = Reply(original, RESULTS[result], boot, *STATE.unpack(body[-STATE.size:]))
-    elif kind == 7:
-        require(len(body) == SAMPLE.size)
-        seq, session, value, motion, trip = SAMPLE.unpack(body)
-        m = Telemetry(sender, target, boot, seq, session, value, motion, bool(trip))
+    elif kind in (7, 9):
+        require(len(body) == SAMPLE.size + (kind == 9))
+        seq, session, value, motion, trip = SAMPLE.unpack_from(body)
+        m = Telemetry(sender, target, boot, seq, session, value, motion, bool(trip),
+                      body[-1] if kind == 9 else None)
     else:
         raise ValueError("unknown kind")
     # Share all field rules with the encoder, including canonical padding and booleans.

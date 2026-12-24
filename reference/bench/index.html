@@ -49,18 +49,34 @@
         </button>
       </div>
       <div id="error" role="alert" hidden></div>
+      <details id="commission" hidden>
+        <summary>Commissioning · Simulation only</summary>
+        <p>Test a single locomotive on an isolated, pre-paired simulator. The clock runs ahead for braking and radio loss. No live controls, consist adjustments or hardware are involved.</p>
+        <div class="checkActions">
+          <select id="checkLoco" aria-label="Locomotive to commission"></select>
+          <button id="checkRun">Run checks</button>
+          <strong id="checkStatus" role="status"></strong>
+          <button id="checkSave" hidden>Save JSON report</button>
+        </div>
+        <div id="checkResults"></div>
+      </details>
       <div class="columns">
         <section class="scope">
           <div class="title">
-            <h2>Decoder telemetry</h2>
+            <h2 id="telemetryTitle">Decoder telemetry</h2>
             <span id="verified" class="status">Awaiting offer</span>
+          </div>
+          <div id="train" hidden>
+            <div class="readout"><strong id="trainName"></strong><span id="trainLimit"></span></div>
+            <p id="trainWarning" role="status"></p>
+            <div id="units"></div>
           </div>
           <div class="instruments">
             <div>
               <label>Reported demand</label><strong id="demand">—</strong>
             </div>
             <div>
-              <label>Simulated motion</label
+              <label>Reported motion</label
               ><strong id="motion">Unknown</strong>
             </div>
             <div><label>Sample age</label><strong id="age">—</strong></div>
@@ -71,6 +87,9 @@
               aria-label="Authenticated decoder demand over the last thirty seconds"
             ></canvas>
           </div>
+          <div id="speedLegend" class="plotfooter mono" hidden>
+            <span>Reported demand</span><span>Local sim speed <b id="simSpeed">—</b></span>
+          </div>
           <div class="plotfooter mono">
             <span>Boot <b id="boot">—</b></span
             ><span>Session <b id="session">—</b></span
@@ -78,17 +97,57 @@
             ><span>2 Hz</span>
           </div>
         </section>
-        <section class="cab">
+        <section class="cab" id="cabPanel">
           <div class="title">
-            <h2>Throttle</h2>
+            <h2 id="cabTitle">Throttle</h2>
+            <button id="switchPanel" hidden>Handheld</button>
             <span class="status" id="cabState">Offline</span>
           </div>
           <div class="pad">
+            <div id="rosterInfo" hidden><strong id="rosterName"></strong><div id="rosterPerf"></div><div id="rosterSync" role="status"></div></div>
             <div class="row">
               <button data-send="decoder offer" id="offer">
                 1. Offer control</button
               ><button data-send="cab claim" id="claim">2. Claim</button>
             </div>
+            <div id="transfer" hidden>
+              <small id="peers"></small>
+              <p id="ownership" role="status"></p>
+              <button id="webOffer" data-send="decoder web">Offer to browser</button>
+              <button hidden id="requestCab" data-send="cab request">Request control</button>
+              <button hidden id="cancelCab" data-send="cab cancel">Cancel request</button>
+              <button hidden id="approveCab" data-send="cab approve">Approve transfer</button>
+              <button hidden id="declineCab" data-send="cab decline">Decline</button>
+              <button id="handoff" data-send="cab handoff">Pass to browser</button>
+            </div>
+            <div id="handset" hidden>
+              <div class="oled">
+                <div id="menuDisplay" hidden></div>
+                <div id="driveDisplay">
+                <div class="readout"><b id="lcdMode">OFFLINE</b><span id="lcdDir">FWD</span></div>
+                <div class="readout"><strong id="lcdDemand">—</strong><span>ACK</span></div>
+                <div id="lcdBar"></div>
+                <div class="readout"><span id="lcdSource">DECODER</span><b id="lcdActual">—</b></div>
+                </div>
+              </div>
+              <div class="panelKeys menuKeys">
+                <button id="menuBack">Menu</button><button id="menuSelect">Select</button><button id="menuClose">Drive</button>
+              </div>
+              <div class="panelKeys">
+                <button id="forward">FWD</button><button id="dialZero">Zero</button><button id="reverse">REV</button>
+              </div>
+              <div class="encoder">
+                <button id="less" aria-label="Decrease speed">−</button>
+                <button id="knob" aria-label="Speed dial" aria-describedby="dialNote"><span id="pointer"></span></button>
+                <button id="more" aria-label="Increase speed">+</button>
+              </div>
+              <div id="dialNote">Drag up or down, then release · 2.5% per step</div>
+              <div class="row">
+                <button id="dialStop" class="danger" data-send="cab stop">Emergency stop</button>
+                <button id="dialKeep" data-send="cab keep">Keep alive</button>
+              </div>
+            </div>
+            <div id="sliderControls">
             <div class="target">
               <label for="range">Target demand</label
               ><output id="target" for="range">0%</output>
@@ -108,6 +167,10 @@
               <button id="apply" class="primary">Apply 0%</button
               ><button id="keep" data-send="cab keep">Keep alive</button>
             </div>
+            </div>
+            <h3>Locomotive functions</h3>
+            <div id="functions"></div>
+            <p id="functionNote"></p>
             <div class="ack">
               <span>Last acknowledged</span><b id="ack">—</b>
             </div>
@@ -135,10 +198,31 @@
               <button data-send="decoder stop" id="localStop">Local stop</button
               ><button id="trip">Trip fault</button>
             </div>
-            <button id="link" hidden>Interrupt radio</button>
+            <div id="radio" hidden>
+              <label for="link" id="linkLabel">Simulated radio</label>
+              <select id="link">
+                <option value="on">Normal delivery</option>
+                <option value="off">Interrupt all traffic</option>
+                <option value="commands">Drop commands</option>
+                <option value="replies">Drop replies</option>
+                <option value="telemetry">Drop telemetry</option>
+              </select>
+            </div>
           </div>
         </section>
       </div>
+      <section class="diagnostics">
+        <div class="title"><h2>Device diagnostics</h2><span>Since boot</span></div>
+        <div class="devices">
+          <div><h3>Decoder</h3><dl id="decoderStats"></dl></div>
+          <div><h3>Throttle</h3><dl id="cabStats"></dl></div>
+        </div>
+        <div id="restartTools" hidden>
+          <button data-send="bench restart">Restart simulator</button>
+          <button data-send="bench storage">Simulate storage failure</button>
+          <p>Both actions reset the simulated devices and end control.</p>
+        </div>
+      </section>
       <footer>
         <span>Simulated motor only · No physical feedback</span
         ><span>RR / WIRELESS 01</span>

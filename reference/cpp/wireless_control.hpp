@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "control.hpp"
+#include "handheld.hpp"
 #include "pairing.hpp"
+#include "performance.hpp"
 
 namespace railruntime::wireless {
 using pairing::Record;
@@ -38,7 +40,7 @@ Outbound open(const Record& r, Mac& mac, const pairing::Address& source, const F
     return m;
 }
 
-// No physical outputs or momentum. Zero is instantaneous simulated standstill.
+// Direct response by default. Roster simulations can opt into momentum.
 class SimulatedDecoder {
 public:
     SimulatedDecoder(const Record& r, Tick boot)
@@ -48,18 +50,25 @@ public:
         sample_.boot = boot;
     }
 
+    // Host fixtures may route telemetry and offers to another provisioned
+    // peer. The underlying decoder still checks the exact granted identity.
+    void routeTo(const Record& pairing) {
+        peer_ = {name(pairing.peer), true, true};
+        std::memcpy(sample_.target, pairing.peer.id.data(), 12);
+    }
+
     // Sampling advances local time but cannot issue or renew a ticket.
     Outbound sample(Tick now) {
         advance(now);
         if (sequence_ == UINT64_MAX) return {};
         sample_.body = wire::Telemetry{++sequence_, decoder_.session(), decoder_.demand(),
-            motor_ ? wire::Motion::moving : wire::Motion::stationary, decoder_.tripped()};
+            motor() ? wire::Motion::moving : wire::Motion::stationary, decoder_.tripped(), decoder_.functions()};
         return sample_;
     }
 
     void advance(Tick now) {
         decoder_.advance(now);
-        motor_ = decoder_.demand();
+        motion_.advance(now, decoder_.demand(), decoder_.inhibited());
     }
 
     Outbound input(std::string_view line, Tick now) {
@@ -78,13 +87,25 @@ public:
         advance(now);
         const auto m = open(r, mac, source, f);
         if (!m) return {};
-        const auto motion = motor_ ? wire::Motion::moving : wire::Motion::stationary;
+        const auto motion = motor() ? wire::Motion::moving : wire::Motion::stationary;
         auto reply = decoder_.receive(*m, peer_, now, motion);
         advance(now);
         return reply;
     }
 
-    int motor() const { return motor_; }
+    bool configure(const control::FunctionProfile& profile, const control::OutputMap& routes = control::identity,
+                   const control::Effects& effects = {}) {
+        return decoder_.configure(profile, routes, effects);
+    }
+
+    control::Levels levels() const { return decoder_.levels(); }
+    std::uint8_t outputs() const { return decoder_.outputs(); }
+    bool performance(simulation::Performance settings) {
+        return inhibited() && motion_.configure(settings);
+    }
+    int limit() const { return motion_.limit(); }
+    int demand() const { return decoder_.demand(); }
+    int motor() const { return motion_.speed(); }
     bool inhibited() const { return decoder_.inhibited(); }
     bool tripped() const { return decoder_.tripped(); }
 private:
@@ -92,7 +113,7 @@ private:
     control::Peer peer_;
     wire::Message sample_{};
     Tick sequence_{};
-    int motor_{};
+    simulation::Motion motion_;
 };
 
 class Cab {
@@ -147,15 +168,29 @@ public:
         return throttle_ && throttle_->acknowledge(*m, peer_, now);
     }
 
+    // A host button event represents one press and release. The radio cab
+    // retains the session, offer and request counter across panel samples.
+    Outbound press(throttle::Inputs inputs, Tick now, unsigned step = 25, int limit = 1000) {
+        advance(now);
+        if (!can_send(inputs.stop)) return {};
+        struct VirtualBoard final : throttle::Board {
+            throttle::Inputs event{};
+            bool sample(throttle::Inputs& in) noexcept override { in = event; return true; }
+            // The host display reads the radio state after reply processing.
+            void render(const throttle::Screen&) noexcept override {}
+        } board;
+        board.event = inputs;
+        throttle::Panel panel{board, *throttle_, step, limit};
+        auto packet = panel.poll(now, offer_, peer_);
+        if (inputs.stop || inputs.claim) offer_.reset();
+        serial_ = throttle_->last_request_id();
+        return packet;
+    }
+
     Outbound input(std::string_view line, Tick now) {
         advance(now);
-        if (!throttle_ || !base_) return {};
         const bool stop = line == "stop";
-        if (serial_ - base_ >= UINT32_MAX - (stop ? 0u : 1u)) {
-            throttle_->reset();
-            offer_.reset();
-            return {};
-        }
+        if (!can_send(stop)) return {};
         Outbound packet;
         if (stop) {
             offer_.reset();
@@ -165,6 +200,10 @@ public:
             offer_.reset();
         } else if (line == "keep") {
             packet = throttle_->heartbeat(now);
+        } else if (line.size() == 6 && line.substr(0, 3) == "fn " &&
+                   line[3] >= '0' && line[3] <= '7' && line[4] == ' ' &&
+                   (line[5] == '0' || line[5] == '1')) {
+            packet = throttle_->function(line[3] - '0' + 8 * (line[5] - '0'), now);
         } else if (line.substr(0, 6) == "drive ") {
             auto digits = line.substr(6);
             const bool negative = digits.substr(0, 1) == "-";
@@ -181,6 +220,17 @@ public:
         return packet;
     }
 
+    // A host peer can know the current decoder boot without owning a grant.
+    // Seed only its stop path. No ticket or offer is created.
+    Outbound stopAtBoot(Tick boot, Tick now) {
+        if (boot > boot_) {
+            boot_ = boot;
+            throttle_.emplace(local_, peer_, boot_, window, serial_);
+            offer_.reset();
+        }
+        return input("stop", now);
+    }
+
     Tick boot() const { return boot_; }
     const wire::Telemetry* telemetry(Tick now) const {
         if (!last_.sequence || boot_ < floor_ || now - received_ >= sample_timeout)
@@ -192,6 +242,15 @@ public:
     Display display() const { return throttle_ ? throttle_->display() : Display::inhibited; }
     int acknowledged() const { return throttle_ ? throttle_->acknowledged_demand() : 0; }
 private:
+    bool can_send(bool stop) {
+        if (!throttle_ || !base_) return false;
+        if (serial_ - base_ >= UINT32_MAX - (stop ? 0u : 1u)) {
+            throttle_->reset();
+            offer_.reset();
+            return false;
+        }
+        return true;
+    }
     std::string_view local_, peer_;
     Tick base_, serial_, boot_{}, highest_{}, offered_{};
     std::optional<control::Throttle> throttle_;

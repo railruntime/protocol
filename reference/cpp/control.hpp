@@ -3,6 +3,7 @@
 
 #include "wire.hpp"
 #include <optional>
+#include <array>
 #include <string_view>
 
 namespace railruntime::control {
@@ -25,6 +26,19 @@ struct Id {
 };
 }  // namespace detail
 
+// Millisecond timers. -1 disables a slot, zero latches it.
+// One-based simulated channels. The radio always addresses logical slots.
+using OutputMap = std::array<int, 8>;
+inline constexpr OutputMap identity{1, 2, 3, 4, 5, 6, 7, 8};
+using FunctionProfile = std::array<int, 8>;
+
+enum Behavior { steady, forward_only, reverse_only, flash, alternate };
+struct Effect {
+    int mode = steady, brightness = 100, interval = 500, partner = 0;
+};
+using Effects = std::array<Effect, 8>;
+using Levels = std::array<int, 8>;
+
 class Decoder {
 public:
     Decoder(std::string_view id, Tick boot, Tick window) noexcept;
@@ -33,6 +47,8 @@ public:
 
     void advance(Tick now) noexcept;
     void inhibit() noexcept;
+    bool configure(const FunctionProfile& profile, const OutputMap& routes = identity,
+                   const Effects& effects = {}) noexcept;
     void trip() noexcept;
     void clear_trip() noexcept { tripped_ = false; }
     [[nodiscard]] Outbound authorize(Peer peer, Tick now) noexcept;
@@ -43,6 +59,9 @@ public:
     bool tripped() const noexcept { return tripped_; }
     bool exhausted() const noexcept { return exhausted_; }
     Tick session() const noexcept { return session_; }
+    std::uint8_t functions() const noexcept { return active_; }
+    Levels levels() const noexcept;
+    std::uint8_t outputs() const noexcept;
     Tick deadline() const noexcept { return deadline_; }
     std::int16_t demand() const noexcept { return demand_; }
 
@@ -53,6 +72,11 @@ private:
     Tick boot_, window_, now_{}, serial_{}, session_{}, ticket_{}, expires_{}, deadline_{};
     std::int16_t demand_{};
     int direction_{};
+    OutputMap routes_ = identity;
+    Effects effects_{};
+    std::uint8_t active_{};
+    FunctionProfile profile_{0, 0, 1000, 0, 0, 0, 0, 0};
+    std::array<Tick, 8> started_{};
     bool tripped_{}, exhausted_{};
 };
 
@@ -71,6 +95,7 @@ public:
     [[nodiscard]] Outbound claim(const wire::Message& offer, std::string_view authenticated,
                                  Tick now) noexcept;
     [[nodiscard]] Outbound drive(int demand, Tick now) noexcept;
+    [[nodiscard]] Outbound function(int code, Tick now) noexcept;
     [[nodiscard]] Outbound heartbeat(Tick now) noexcept;
     [[nodiscard]] Outbound stop(Tick now) noexcept;
     [[nodiscard]] bool acknowledge(const wire::Message&, std::string_view authenticated,
