@@ -50,6 +50,13 @@ public:
         sample_.boot = boot;
     }
 
+    // Host fixtures may route telemetry and offers to another provisioned
+    // peer. The underlying decoder still checks the exact granted identity.
+    void routeTo(const Record& pairing) {
+        peer_ = {name(pairing.peer), true, true};
+        std::memcpy(sample_.target, pairing.peer.id.data(), 12);
+    }
+
     // Sampling advances local time but cannot issue or renew a ticket.
     Outbound sample(Tick now) {
         advance(now);
@@ -211,6 +218,17 @@ public:
         }
         serial_ = throttle_->last_request_id();
         return packet;
+    }
+
+    // A host peer can know the current decoder boot without owning a grant.
+    // Seed only its stop path. No ticket or offer is created.
+    Outbound stopAtBoot(Tick boot, Tick now) {
+        if (boot > boot_) {
+            boot_ = boot;
+            throttle_.emplace(local_, peer_, boot_, window, serial_);
+            offer_.reset();
+        }
+        return input("stop", now);
     }
 
     Tick boot() const { return boot_; }

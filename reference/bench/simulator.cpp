@@ -55,7 +55,12 @@ int main(int argc, char** argv) {
     bool ready = false;
     std::uint32_t epoch = 0;
     std::array<std::optional<Settings>, 4> installed;
-    if (argc > 2) {
+    std::string_view suffix;
+    if (argc == 3 && std::string_view(argv[1]) == "--peers") {
+        suffix = argv[2];
+        if (suffix.size() != 11 || suffix.find_first_not_of("0123456789abcdef") != std::string_view::npos)
+            return 1;
+    } else if (argc > 2) {
         if (static_cast<unsigned>(argc) != fleet.count + 2) return 1;
         for (unsigned i = 0; i < fleet.count; ++i) {
             std::istringstream input(argv[i + 2]);
@@ -92,7 +97,7 @@ int main(int argc, char** argv) {
             if (epoch == UINT32_MAX || line == "bench storage") {
                 std::puts("RR STORAGE_ERROR");
             } else {
-                fleet.restart(++epoch);
+                fleet.restart(++epoch, suffix);
                 ready = true;
                 for (unsigned i = 0; i < fleet.count; ++i)
                     if (installed[i] && !installed[i]->apply(fleet.links[i]->decoder)) return 1;
@@ -109,7 +114,7 @@ int main(int argc, char** argv) {
         if (grouped) {
             for (unsigned i = 0; i < fleet.count; ++i) train.mounts[i] = installed[i]->mount;
             train.supervise(now);
-        } else control.reconcile(radio);
+        } else control.reconcile(radio, now);
         if (line.rfind("link ", 0) == 0) {
             auto mode = line.substr(5);
             unsigned index = fleet.selected;
@@ -169,7 +174,7 @@ int main(int argc, char** argv) {
             const auto& prior = installed[fleet.selected];
             if (input >> version >> id && settings.read(input) && version == control.revision &&
                 !radio.decoder.motor() && !radio.decoder.tripped() && settings.apply(probe) &&
-                radio.cab.display() != Display::uncertain &&
+                radio.activeCab().display() != Display::uncertain &&
                 (radio.decoder.inhibited() ? settings.apply(radio.decoder) :
                  prior && prior->sameMotion(settings) &&
                  radio.decoder.configure(settings.profile, settings.routes, settings.effects))) {
@@ -206,6 +211,12 @@ int main(int argc, char** argv) {
             char direction{};
             if (input >> version >> direction >> detents && (direction == 'F' || direction == 'R'))
                 control.turn(radio, version, detents, direction == 'R', now);
+        } else if (line.rfind("decision ", 0) == 0) {
+            std::istringstream input(line.substr(9));
+            Tick version{};
+            std::string action;
+            if (input >> version >> action && version == control.revision)
+                control.command(radio, "handheld", action, now);
         } else if (line.rfind("cab ", 0) == 0) {
             control.command(radio, "handheld", line.substr(4), now);
         } else if (line.rfind("web ", 0) == 0) {
@@ -230,7 +241,7 @@ int main(int argc, char** argv) {
         if (fleetMode)
             std::printf("RR FLEET %llu %u %d %d%s\n", static_cast<unsigned long long>(fleet.generation),
                         fleet.selected, fleet.local_stop_required, static_cast<int>(radio.loss), refreshed ? " updated" : "");
-        reporter.update(radio.cab, now, &radio.decoder);
+        reporter.update(radio.activeCab(), now, &radio.decoder);
         if (installed[fleet.selected])
             std::printf("RR SIM inhibited=%d trip=%d demand=%d speed=%d\n",
                         radio.decoder.inhibited(), radio.decoder.tripped(), radio.decoder.demand(), radio.decoder.motor());
@@ -247,10 +258,12 @@ int main(int argc, char** argv) {
             std::printf("RR CAB %s offer=%d acknowledged=%d\n",
                 fleet.local_stop_required ? "uncertain" : control.owner != "none" ? "accepted" : "inhibited",
                 control.offered != "none", train.target);
-        } else report(radio.cab);
-        std::printf("RR CONTROL %llu %s %s %s %d\n",
+        } else report(radio.activeCab());
+        std::printf("RR CONTROL %llu %s %s %s %d %s %s\n",
                     static_cast<unsigned long long>(control.revision), control.owner.c_str(),
-                    control.offered.c_str(), state(radio.cab.display()), radio.cab.acknowledged());
+                    control.offered.c_str(), state(radio.activeCab().display()), radio.activeCab().acknowledged(),
+                    control.requester.empty() ? "none" : control.requester.c_str(),
+                    control.reserved.empty() ? "none" : control.reserved.c_str());
         std::printf("RR MENU %llu %d %d %u\n", static_cast<unsigned long long>(control.menu.revision),
                     static_cast<int>(control.menu.page), control.menu.cursor, control.menu.step);
         radio.engineStats.report("decoder");

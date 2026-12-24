@@ -15,8 +15,8 @@ struct Fleet {
 
     Link& current() { return *links[selected]; }
 
-    void restart(std::uint32_t epoch) {
-        for (unsigned i = 0; i < count; ++i) links[i].emplace(epoch, i);
+    void restart(std::uint32_t epoch, std::string_view suffix = {}) {
+        for (unsigned i = 0; i < count; ++i) links[i].emplace(epoch, i, suffix);
         ++generation;
         local_stop_required = false;
     }

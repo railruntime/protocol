@@ -245,6 +245,7 @@ class Bench:
             raise ValueError
         self.fleet = fleet
         self.selection = None
+        self.peer_suffix = ""
         self.web_control = simulated and web_control
         self.control = None
         self.menu = None
@@ -380,14 +381,18 @@ class Bench:
                     return
                 match = re.fullmatch(
                     r"RR CONTROL (\d+) (none|handheld|[a-f0-9]{64}) (none|handheld|web) "
-                    r"(accepted|inhibited|stale|uncertain|rejected) (-?\d+)", line)
+                    r"(accepted|inhibited|stale|uncertain|rejected) (-?\d+)"
+                    r"(?: (none|handheld|[a-f0-9]{64}) (none|handheld|[a-f0-9]{64}))?", line)
                 if match:
-                    revision, actor, offered, state, demand = match.groups()
+                    revision, actor, offered, state, demand, requester, reserved = match.groups()
+                    requester = "" if requester in (None, "none") else requester
+                    reserved = "" if reserved in (None, "none") else reserved
                     owner = actor if actor in ("none", "handheld") else "web"
                     if not self.control or (owner, offered) != (self.control["owner"], self.control["offered"]):
                         self.event("host", f"Owner · {owner} / Offer · {offered}")
                     self.control = dict(revision=int(revision), actor=actor, owner=owner,
-                                        offered=offered, state=state, demand=int(demand))
+                                        offered=offered, state=state, demand=int(demand),
+                                        requester=requester, reserved=reserved, peerControl=True)
                     return
             if self.diagnostic(source, line):
                 return
@@ -496,6 +501,10 @@ class Bench:
                 result["control"]["outputMapping"] = True
                 result["control"]["outputEffects"] = True
                 result["control"]["motionProfile"] = True
+                if self.peer_suffix:
+                    result["control"]["decoderId"] = "D" + self.peer_suffix
+                    result["control"]["handheldId"] = "T" + self.peer_suffix
+                    result["control"]["gatewayId"] = "W" + self.peer_suffix
                 if self.motion_settings:
                     result["control"]["speed"] = result["decoder"].get("speed")
                     if not signed:
@@ -504,7 +513,12 @@ class Bench:
                         result["speeds"] = [[round(now - t, 2), speed] for t, speed in self.speeds if now - t <= 30]
                 result["profile"] = self.profile
                 if not signed:
-                    result["control"].pop("actor")
+                    for field in ("actor", "requester", "reserved"):
+                        value = result["control"].get(field, "")
+                        result["control"].pop(field, None)
+                        if value and value != "none":
+                            result["control"][field + "Label"] = ("Handheld" if value == "handheld"
+                                                                   else "Browser " + value[:8])
             return result
 
     def apply_profile(self, data):
@@ -570,7 +584,7 @@ class Bench:
             raise ValueError
         actor, command = data["actor"], data["command"]
         if (not re.fullmatch("[a-f0-9]{64}", actor) or
-                (command not in ("claim", "handoff", "keep", "stop", "profile") and not
+                (command not in ("claim", "handoff", "keep", "stop", "profile", "request", "approve", "cancel", "decline") and not
                  re.fullmatch(r"fn [0-7] [01]", command) and not
                  (re.fullmatch(r"drive -?[0-9]{1,4}", command) and abs(int(command[6:])) <= 1000))):
             raise ValueError
@@ -588,13 +602,23 @@ class Bench:
                 if command == "profile":
                     return self.apply_profile(data)
                 self.check_limit(command)
-                if command == "claim":
-                    if c["offered"] != "web":
+                if command == "request":
+                    if c["owner"] == "none" or c["actor"] == actor or c["requester"] or c["state"] != "accepted":
+                        raise ValueError
+                elif command == "cancel":
+                    if c["requester"] != actor:
+                        raise ValueError
+                elif command == "claim":
+                    if c["offered"] != "web" or c["reserved"] not in ("", actor):
                         raise ValueError
                 elif command != "stop":
                     if c["actor"] != actor or c["state"] != "accepted":
                         raise ValueError
-                    if command == "handoff" and c["demand"] != 0:
+                    if command in ("approve", "decline") and not c["requester"]:
+                        raise ValueError
+                    if command == "handoff" and c["requester"]:
+                        raise ValueError
+                    if command in ("handoff", "approve") and c["demand"] != 0:
                         raise ValueError
                 self.event("web", "Request · " + command)
                 line = f'web {c["revision"]} {actor} {command}\n'.encode("ascii")
@@ -606,10 +630,14 @@ class Bench:
             if abs(int(command[6:])) > self.motion_settings["performance"]["maximum"] * 10:
                 raise ValueError
 
-    def write(self, target, command, profile_id="", generation=None):
+    def write(self, target, command, profile_id="", generation=None, revision=None):
         if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
             raise ValueError
-        if self.grouped and target == "link" and re.fullmatch(r"[0-3] (on|off|commands|replies|telemetry)", command):
+        decision = self.web_control and target == "cab" and command in ("request", "approve", "cancel", "decline")
+        if decision:
+            if type(revision) is not int or not 1 <= revision < 10**18:
+                raise ValueError
+        elif self.grouped and target == "link" and re.fullmatch(r"[0-3] (on|off|commands|replies|telemetry)", command):
             if int(command[0]) >= self.fleet:
                 raise ValueError
         elif self.web_control and (target, command) in (("decoder", "web"), ("cab", "handoff")):
@@ -630,6 +658,10 @@ class Bench:
             port = self.ports["host" if self.simulated else target]
             prefix = target + " " if self.simulated else ""
             with self.lock:
+                if decision:
+                    if not self.control or self.control["revision"] != revision:
+                        raise ValueError
+                    prefix = f"decision {revision} "
                 if self.fleet > 1 or self.roster:
                     if self.sync and self.sync.blocked and (command in ("offer", "claim") or
                             (command.startswith("menu ") and " select " in command and
@@ -769,7 +801,8 @@ class Bench:
             self.simulator_id = sha256(exe.read_bytes()).hexdigest()
             self.exe = exe
             profiles = [self.roster_args(e) for e in self.roster or []]
-            child = stack.enter_context(subprocess.Popen([exe, str(self.fleet), *profiles], stdin=subprocess.PIPE,
+            args = ["--peers", self.peer_suffix] if self.peer_suffix else [str(self.fleet), *profiles]
+            child = stack.enter_context(subprocess.Popen([exe, *args], stdin=subprocess.PIPE,
                                                         stdout=subprocess.PIPE, bufsize=0))
             stack.callback(shutdown)
             self.ports["host"] = child.stdin
@@ -863,7 +896,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/commission":
                 report = self.server.bench.commission(data["slot"], data.get("generation"))
                 return self.respond(json.dumps(report).encode())
-            self.server.bench.write(data["target"], data["command"], data.get("profileId", ""), data.get("generation"))
+            self.server.bench.write(data["target"], data["command"], data.get("profileId", ""), data.get("generation"), data.get("revision"))
         except (KeyError, ValueError, TypeError):
             return self.send_error(400)
         except (OSError, subprocess.SubprocessError):
@@ -915,6 +948,8 @@ def main():
         server.monitor_key = bytes.fromhex(key)
         server.instance = secrets.token_hex(16)
         server.bench = Bench(not args.decoder, args.web_control, args.fleet, roster, sync)
+        if args.web_control:
+            server.bench.peer_suffix = sha256(server.monitor_key).hexdigest()[:11]
         server.bench.start(stack, args.decoder, args.throttle)
         server.server_activate()
         url = "http://" + server.host

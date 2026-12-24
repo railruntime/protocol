@@ -191,6 +191,22 @@ class Desktop(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench.write("decoder", "web")
 
+    def test_handheld_transfer_revision_and_privacy(self):
+        b = Bench(True, True)
+        b.ports["host"] = BytesIO()
+        actor = "a" * 64
+        for key in ("cab", "decoder"):
+            b.latest[key] = time.monotonic(), {"boot": 1}
+        b.parse("host", f"RR CONTROL 8 handheld none accepted 0 {actor} none")
+        public = b.snapshot()["control"]
+        self.assertNotIn("requester", public)
+        self.assertEqual(public["requesterLabel"], "Browser aaaaaaaa")
+        self.assertEqual(b.snapshot(signed=True)["control"]["requester"], actor)
+        with self.assertRaises(ValueError):
+            b.write("cab", "approve", revision=7)
+        b.write("cab", "approve", revision=8)
+        self.assertEqual(b.ports["host"].getvalue(), b"decision 8 approve\n")
+
     def test_usb_diagnostics(self):
         b = Bench(False)
         with self.assertRaises(ValueError):

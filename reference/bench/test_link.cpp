@@ -19,7 +19,7 @@ static void stopped(const Link& l) {
 
 static unsigned outputs(Link& l, Tick now) {
     l.notify(l.decoder.sample(now), now);
-    const auto* sample = l.cab.telemetry(now);
+    const auto* sample = l.activeCab().telemetry(now);
     assert(sample && sample->functions);
     return *sample->functions;
 }
@@ -127,6 +127,76 @@ static void function_controls() {
     }
 }
 
+static void independentControllers() {
+    railruntime::simulation::Ownership gate;
+    Link l;
+    assert(l.bench.throttle.id != l.gateway.throttle.id);
+    assert(l.bench.throttle.mac != l.gateway.throttle.mac);
+    assert(l.bench.t.keys != l.gateway.t.keys);
+    gate.offer(l, "handheld", 0);
+    gate.command(l, "handheld", "claim", 1);
+    gate.command(l, "handheld", "drive 150", 2);
+    gate.command(l, "tab1", "request", 3);
+    gate.command(l, "tab2", "request", 4);
+    gate.command(l, "tab2", "cancel", 5);
+    gate.command(l, "handheld", "approve", 6);
+    assert(gate.requester == "tab1" && l.decoder.motor() == 150);
+    gate.command(l, "handheld", "drive 0", 7);
+    gate.command(l, "handheld", "approve", 8);
+    stopped(l);
+    assert(gate.reserved == "tab1" && l.browser.offered() && !l.cab.offered());
+    gate.command(l, "tab2", "claim", 9);
+    stopped(l);
+    gate.command(l, "tab1", "claim", 10);
+    assert(gate.owner == "tab1" && l.browser.display() == Display::accepted);
+    assert(l.cab.display() == Display::inhibited);
+    gate.command(l, "tab2", "request", 11);
+    gate.command(l, "tab1", "approve", 12);
+    gate.command(l, "tab1", "claim", 13);
+    stopped(l);
+    gate.command(l, "tab2", "claim", 14);
+    gate.command(l, "handheld", "request", 15);
+    gate.command(l, "tab2", "decline", 16);
+    assert(gate.requester.empty() && gate.owner == "tab2");
+    gate.command(l, "handheld", "request", 17);
+    gate.command(l, "handheld", "cancel", 18);
+    assert(gate.requester.empty());
+    gate.command(l, "handheld", "request", 19);
+    gate.command(l, "tab2", "keep", 2000);
+    gate.command(l, "tab2", "keep", 4000);
+    l.advance(window + 19);
+    gate.reconcile(l, window + 19);
+    assert(gate.requester.empty() && gate.owner == "tab2");
+    gate.command(l, "handheld", "request", window + 20);
+    l.loss = Loss::replies;
+    gate.command(l, "tab2", "approve", window + 21);
+    stopped(l);
+    assert(gate.offered == "none" && gate.reserved.empty() && gate.requester.empty());
+
+    Link other;
+    railruntime::simulation::Ownership control;
+    control.offer(other, "handheld", 0);
+    control.command(other, "handheld", "claim", 1);
+    control.command(other, "handheld", "drive 200", 2);
+    const auto delayed = other.bench.packet(other.cab.input("drive 450", 2), true);
+    control.command(other, "tab", "stop", 3);
+    stopped(other);
+    assert(control.owner == "none" && other.browser.display() == Display::inhibited);
+    control.offer(other, "web", 4);
+    control.command(other, "tab", "claim", 5);
+    other.deliver(delayed, 5);
+    assert(!other.decoder.motor() && !other.decoder.inhibited());
+    control.command(other, "tab", "drive 300", 6);
+    control.command(other, "handheld", "request", 7);
+    control.command(other, "tab", "drive 0", 8);
+    control.command(other, "tab", "approve", 9);
+    other.advance(window + 9);
+    control.reconcile(other, window + 9);
+    assert(control.reserved.empty() && control.offered == "none");
+    control.command(other, "handheld", "claim", window + 10);
+    stopped(other);
+}
+
 static void handoff() {
     railruntime::simulation::Ownership gate;
     Link radio;
@@ -159,7 +229,7 @@ static void handoff() {
     radio.loss = Loss::replies;
     gate.command(radio, "tab2", "drive 400", 13);
     gate.command(radio, "tab2", "drive 0", 14);
-    assert(radio.decoder.motor() == 400 && radio.cab.display() == Display::uncertain);
+    assert(radio.decoder.motor() == 400 && radio.activeCab().display() == Display::uncertain);
     gate.command(radio, "handheld", "stop", 15);
     stopped(radio);
     assert(gate.owner == "none" && gate.offered == "none");
@@ -172,7 +242,7 @@ static void handoff() {
         controller.command(l, "handheld", "handoff", 2);
         assert(controller.offered == "none");
         l.advance(window + 2);
-        controller.reconcile(l);
+        controller.reconcile(l, window + 2);
         stopped(l);
         assert(controller.owner == "none");
     }
@@ -458,6 +528,7 @@ int main() {
     lighting();
     custom_profile();
     function_controls();
+    independentControllers();
     handoff();
     constexpr Tick deadline = 10 + window; // Drive consumes the ticket issued at claim.
     for (auto mode : {Loss::all, Loss::commands}) {

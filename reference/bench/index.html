@@ -111,8 +111,13 @@
               ><button data-send="cab claim" id="claim">2. Claim</button>
             </div>
             <div id="transfer" hidden>
+              <small id="peers"></small>
               <p id="ownership" role="status"></p>
               <button id="webOffer" data-send="decoder web">Offer to browser</button>
+              <button hidden id="requestCab" data-send="cab request">Request control</button>
+              <button hidden id="cancelCab" data-send="cab cancel">Cancel request</button>
+              <button hidden id="approveCab" data-send="cab approve">Approve transfer</button>
+              <button hidden id="declineCab" data-send="cab decline">Decline</button>
               <button id="handoff" data-send="cab handoff">Pass to browser</button>
             </div>
             <div id="handset" hidden>

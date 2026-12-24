@@ -38,7 +38,7 @@ The [diagnostics panel](reference/bench/README.md#device-diagnostics) records bo
 
 A signed loopback observation endpoint lets a local server monitor the simulated bench without receiving control privileges.
 
-The [host handoff model](reference/bench/README.md#browser-control-and-handoff) shares one paired cab between a simulated handheld and a browser. Review independent controller identities before extending beyond simulation.
+The [host handoff model](reference/bench/README.md#browser-control-and-handoff) uses separate simulated handheld and gateway identities. Exercise targeted browser and handheld transfers. Multi-peer enrollment, revocation and physical stop testing remain open.
 
 Set function requests and extended telemetry synchronize eight simulated outputs. Host profile synchronization supports per-slot names, enablement, independent pulse timing and simulated output routing with directional, flashing, alternating and dimmed lighting. Review persistent provisioning before hardware integration.
 

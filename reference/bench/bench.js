@@ -447,7 +447,16 @@ function render(s) {
   $("transfer").hidden = !gate;
   if (gate) {
     const web = gate.owner === "web";
-    $("ownership").textContent = web ? "Browser controls this decoder" :
+    $("peers").textContent = gate.decoderId ? gate.decoderId + " · Handheld " + gate.handheldId + " · Gateway " + gate.gatewayId : "";
+    const pending = gate.requesterLabel;
+    $("requestCab").hidden = !web || !!pending || !accepted;
+    $("cancelCab").hidden = pending !== "Handheld";
+    $("approveCab").hidden = $("declineCab").hidden = !active || !pending;
+    $("approveCab").disabled = !!c.demand || moving(s);
+    $("handoff").hidden = !!pending;
+    $("ownership").textContent = pending ? pending + " requested control · Stop to approve" :
+      gate.reservedLabel ? "Claim reserved for " + gate.reservedLabel :
+      web ? gate.actorLabel + " controls this decoder" :
       gate.offered === "web" ? "Waiting for the browser to claim" :
       gate.owner === "handheld" ? "Handheld control · Apply zero before passing" :
       gate.offered === "handheld" ? "Handheld may claim" : "No owner";
@@ -527,7 +536,7 @@ async function send(target, command) {
     const r = await fetch("/command", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ target, command, profileId: current?.control?.profileId, generation: current?.fleet?.generation }),
+      body: JSON.stringify({ target, command, profileId: current?.control?.profileId, revision: current?.control?.revision, generation: current?.fleet?.generation }),
       signal: AbortSignal.timeout(1500),
     });
     if (!r.ok) throw Error();

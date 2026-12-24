@@ -4,6 +4,8 @@ Define transport-independent device contracts. ESP-NOW is a first candidate with
 
 See [firmware identification](FIRMWARE.md) for the pairing and wireless diagnostic version report.
 
+The [desktop bench](reference/bench/README.md#browser-control-and-handoff) supports separate simulated handheld and web gateway peers, targeted transfers and independent stop requests. Physical pairing remains single-peer.
+
 ## Rehearse device setup
 
 Run `python3 -B reference/pair.py rehearse` to practice pairing, checking identities and recovering from a partial revocation without boards. The [wired setup guide](PAIRING.md#operator-workflow) covers saving a local identity file and checking both consoles after reboot.
