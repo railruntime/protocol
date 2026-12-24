@@ -142,6 +142,33 @@ class Desktop(unittest.TestCase):
         with self.assertRaises(ValueError):
             bench.remote(data | {"profile": slots[:7]}, "bad")
 
+    def test_motion_profile_confirmation(self):
+        b = Bench(True, True)
+        b.ports["host"] = BytesIO()
+        b.parse("host", "RR CONTROL 4 none none inhibited 0")
+        key = "b" * 64
+        cfg = dict(profile=[dict(label="Light", enabled=True, pulse=False)] * 8,
+                   performance=dict(maximum=40, momentum=True, acceleration=6, braking=12),
+                   calibration=dict(curve=[18, 50, 75, 100], minimum=6, forward=0, reverse=-10))
+        data = dict(settings=cfg, profileId=key, command="profile", actor=key,
+                    revision=4, expires=int(time.time()*1000)+1000)
+        for bad in (dict(performance=cfg["performance"] | dict(maximum=0)),
+                    dict(calibration=cfg["calibration"] | dict(reverse=-21)),
+                    dict(trim=10)):
+            with self.assertRaises(ValueError):
+                b.apply_profile(data | dict(settings=cfg | bad))
+        self.assertEqual(b.ports["host"].getvalue(), b"")
+        b.remote(data, "profile")
+        self.assertIsNone(b.motion_settings)
+        b.parse("host", "RR PROFILE " + key)
+        self.assertEqual(b.motion_settings, cfg)
+        b.write("cab", "drive -400")
+        with self.assertRaises(ValueError):
+            b.write("cab", "drive -401")
+        with self.assertRaises(ValueError):
+            b.remote(data | dict(command="drive 401"), "over")
+        b.write("cab", "stop")
+
     def test_signed_control_gate(self):
         b = Bench(True, True)
         b.ports["host"] = BytesIO()

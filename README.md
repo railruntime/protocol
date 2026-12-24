@@ -17,6 +17,7 @@ Use `python3 -B reference/bench/app.py --fleet 3` to [release and switch simulat
 [Load a server roster snapshot](reference/bench/README.md#use-a-roster-snapshot) with `--roster handheld.json` to exercise saved functions offline. Compare [simulated speed and momentum](reference/bench/README.md#simulated-speed-and-momentum) with reported demand.
 Add [automatic roster refresh](reference/bench/README.md#automatic-roster-refresh) with `--sync` to cache confirmed changes for offline restarts.
 [Drive a saved consist](reference/bench/README.md#drive-a-saved-consist) and test independent radio failures on two to four simulated decoders.
+Use [host profile synchronization](reference/bench/README.md#host-profile-synchronization) to apply the same locomotive functions, performance and calibration to both controllers on a web-enabled bench.
 [Match simulated locomotive speeds](reference/bench/README.md#speed-matching) with individual curves and direction compensation.
 [Commission a simulated locomotive](reference/bench/README.md#commission-a-simulated-locomotive) and save a JSON report from the standalone bench.
 

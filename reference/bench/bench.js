@@ -236,7 +236,7 @@ function menuScreen(s, active) {
   } else {
     [25, 50, 100].forEach((n, i) => row(n / 10 + "%", step === n ? "Set" : "", cursor === i));
   }
-  row($("lcdMode").textContent, (s.fleet?.performance ? "SIM " : "DEC ") + $("lcdActual").textContent);
+  row($("lcdMode").textContent, ((s.fleet?.performance ?? s.performance) ? "SIM " : "DEC ") + $("lcdActual").textContent);
   display.replaceChildren(...rows);
 }
 function panel(s, active) {
@@ -249,13 +249,13 @@ function panel(s, active) {
   $("handset").hidden = !portable;
   $("cabTitle").textContent = (portable ? "Handheld" : "Throttle") +
     (s.consist ? " · Group" : s.fleet ? " · Loco " + (s.fleet.slot + 1) : "");
-  const perf = s.fleet?.performance;
+  const perf = s.fleet?.performance ?? s.performance;
   $("rosterInfo").hidden = !perf;
   if (perf) {
-    $("rosterSync").textContent = s.fleet.unavailable ? "Claims paused · " + s.fleet.sync : s.fleet.sync ?? "";
-    $("rosterName").textContent = [s.fleet.names[s.fleet.slot], s.fleet.model].filter(Boolean).join(" · ");
+    $("rosterSync").textContent = s.fleet?.unavailable ? "Claims paused · " + s.fleet.sync : s.fleet?.sync ?? "";
+    $("rosterName").textContent = s.fleet ? [s.fleet.names[s.fleet.slot], s.fleet.model].filter(Boolean).join(" · ") : "Applied decoder settings";
     $("rosterPerf").textContent = (s.consist ? "Lead · Max " : "Max ") + perf.maximum + "% · Accel " +
-      perf.acceleration + "%/s · Brake " + perf.braking + "%/s · Momentum " + (perf.momentum ? "on" : "off") + (s.fleet.calibration ? " · Calibrated" : "");
+      perf.acceleration + "%/s · Brake " + perf.braking + "%/s · Momentum " + (perf.momentum ? "on" : "off") + ((s.fleet?.calibration ?? s.calibration) ? " · Calibrated" : "");
   }
   const browsing = !!s.menu?.page;
   $("switchPanel").disabled = browsing;
@@ -347,7 +347,7 @@ $("knob").onpointermove = e => {
     $("dialNote").textContent = "Scroll " + drag.steps + " · Release to apply";
     return;
   }
-  const target = Math.max(0, Math.min(current.consist?.limit ?? (current.fleet?.performance?.maximum ?? 100) * 10, drag.start + drag.steps * (current.menu?.step ?? 25)));
+  const target = Math.max(0, Math.min(current.consist?.limit ?? (current.fleet?.performance?.maximum ?? current.performance?.maximum ?? 100) * 10, drag.start + drag.steps * (current.menu?.step ?? 25)));
   dialAngle(target);
   $("dialNote").textContent = "Release to request " + pct(reverse ? -target : target);
 };
@@ -375,7 +375,7 @@ function render(s) {
     reverse = false;
     setTarget(0);
   }
-  const max = s.consist ? s.consist.limit / 10 : s.fleet?.performance?.maximum ?? 100;
+  const max = s.consist ? s.consist.limit / 10 : s.fleet?.performance?.maximum ?? s.performance?.maximum ?? 100;
   $("range").step = s.consist ? "0.1" : "1";
   $("range").min = -max;
   $("range").max = max;
@@ -452,7 +452,7 @@ function render(s) {
       gate.owner === "handheld" ? "Handheld control · Apply zero before passing" :
       gate.offered === "handheld" ? "Handheld may claim" : "No owner";
     $("webOffer").disabled = !d?.inhibited || d.trip || gate.offered !== "none";
-    $("handoff").disabled = !active || c.demand !== 0;
+    $("handoff").disabled = !active || c.demand !== 0 || moving(s);
     if (web || gate.offered === "web") $("hint").textContent = $("ownership").textContent;
   }
   const mask = t?.functions;
@@ -554,7 +554,7 @@ document.querySelectorAll("[data-send]").forEach(
     }),
 );
 function unsafeReverse(s) {
-  if (!s.fleet?.performance) return false;
+  if (!s.fleet?.performance && !s.performance) return false;
   const target = Number($("range").value);
   return target * s.cab?.demand < 0 || (target !== 0 && opposite(s, target < 0));
 }

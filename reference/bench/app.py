@@ -51,6 +51,12 @@ def calibration_values(entry):
     return points + [c["minimum"], c["forward"], c["reverse"]]
 
 
+def validate_performance(perf):
+    if type(perf["momentum"]) is not bool or any(
+            type(perf[k]) is not int or not 1 <= perf[k] <= 100 for k in ("maximum", "acceleration", "braking")):
+        raise ValueError
+
+
 def parse_roster(raw):
     if len(raw) > 65536:
         raise ValueError
@@ -76,9 +82,7 @@ def parse_roster(raw):
         if any(not isinstance(v, str) or len(v) > n for v, n in ((mark, 16), (number, 32), (model, 80))) or not number.strip():
             raise ValueError
         perf = entry["performance"]
-        if type(perf["momentum"]) is not bool or any(
-                type(perf[k]) is not int or not 1 <= perf[k] <= 100 for k in ("maximum", "acceleration", "braking")):
-            raise ValueError
+        validate_performance(perf)
         Bench.profile_args(entry["profile"])
         roster.append(dict(id=identity, name=f"{mark} {number}".strip(), model=model, profile=entry["profile"], performance=perf))
         if "calibration" in entry:
@@ -221,6 +225,7 @@ class Bench:
         self.control = None
         self.menu = None
         self.profile = None
+        self.motion_settings = None
         self.profile_id = ""
         self.pending_profile = None
         self.used = {}
@@ -340,12 +345,14 @@ class Bench:
                     self.menu = dict(revision=revision, page=page, cursor=cursor, step=step)
                     return
                 if line.startswith("RR PROFILE ") and self.pending_profile:
-                    key, slots = self.pending_profile
+                    key, settings = self.pending_profile
                     if key == line[11:]:
-                        self.profile_id, self.profile = key, slots
+                        self.profile_id, self.profile = key, settings["profile"]
+                        self.motion_settings = settings
+                        self.speeds.clear()
                         self.pending_profile = None
                         self.latest.pop("sample", None)
-                        self.event("decoder", "Function profile applied")
+                        self.event("decoder", "Locomotive settings applied")
                     return
                 match = re.fullmatch(
                     r"RR CONTROL (\d+) (none|handheld|[a-f0-9]{64}) (none|handheld|web) "
@@ -383,7 +390,7 @@ class Bench:
                 if key == "decoder":
                     data = dict(inhibited=fields[0] == "1", trip=fields[1] == "1", demand=int(fields[2]))
                     if fields[3] is not None:
-                        if source != "host" or not self.roster or abs(int(fields[3])) > 1000:
+                        if source != "host" or not (self.roster or self.motion_settings) or abs(int(fields[3])) > 1000:
                             return
                         data["speed"] = int(fields[3])
                 elif key == "cab":
@@ -464,6 +471,13 @@ class Bench:
                 result["control"]["profileId"] = self.profile_id
                 result["control"]["outputMapping"] = True
                 result["control"]["outputEffects"] = True
+                result["control"]["motionProfile"] = True
+                if self.motion_settings:
+                    result["control"]["speed"] = result["decoder"].get("speed")
+                    if not signed:
+                        result["performance"] = self.motion_settings["performance"]
+                        result["calibration"] = self.motion_settings.get("calibration")
+                        result["speeds"] = [[round(now - t, 2), speed] for t, speed in self.speeds if now - t <= 30]
                 result["profile"] = self.profile
                 if not signed:
                     result["control"].pop("actor")
@@ -471,11 +485,19 @@ class Bench:
 
     def apply_profile(self, data):
         # Called with writes and state locked. Only numbers and a digest reach stdin.
-        key, slots = data["profileId"], data["profile"]
+        key = data["profileId"]
+        settings = data.get("settings")
+        if settings is None:
+            # Function-only servers use the original direct response.
+            settings = dict(profile=data["profile"], performance=dict(
+                maximum=100, acceleration=10, braking=20, momentum=False))
+        if not isinstance(settings, dict) or settings.keys() - {"profile", "performance", "calibration"}:
+            raise ValueError
+        validate_performance(settings["performance"])
         if not re.fullmatch("[a-f0-9]{64}", key):
             raise ValueError
-        args = self.profile_args(slots)
-        self.pending_profile = (key, slots)
+        args = self.roster_args(settings)
+        self.pending_profile = (key, settings)
         line = f'effect-profile {self.control["revision"]} {key} {args}\n'.encode("ascii")
         if self.ports["host"].write(line) != len(line):
             raise OSError("short write")
@@ -541,6 +563,7 @@ class Bench:
                     raise ValueError
                 if command == "profile":
                     return self.apply_profile(data)
+                self.check_limit(command)
                 if command == "claim":
                     if c["offered"] != "web":
                         raise ValueError
@@ -553,6 +576,11 @@ class Bench:
                 line = f'web {c["revision"]} {actor} {command}\n'.encode("ascii")
             if self.ports["host"].write(line) != len(line):
                 raise OSError("short write")
+
+    def check_limit(self, command):
+        if self.motion_settings and command.startswith("drive "):
+            if abs(int(command[6:])) > self.motion_settings["performance"]["maximum"] * 10:
+                raise ValueError
 
     def write(self, target, command, profile_id="", generation=None):
         if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
@@ -592,6 +620,7 @@ class Bench:
                         if abs(int(command[6:])) > limit:
                             raise ValueError
                     prefix = str(self.selection["generation"]) + " " + prefix
+                self.check_limit(command)
                 line = (prefix + command + "\n").encode("ascii")
                 if target == "cab" and command.startswith("fn ") and self.profile:
                     if profile_id != self.profile_id or not self.profile[int(command[3])]["enabled"]:

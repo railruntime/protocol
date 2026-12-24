@@ -17,17 +17,22 @@ struct Settings {
     railruntime::simulation::Performance performance{};
     railruntime::simulation::Mount mount{};
 
-    bool read(std::istream& input, bool roster = true) {
+    bool read(std::istream& input) {
         for (auto& slot : profile) input >> slot;
         for (auto& channel : routes) input >> channel;
         for (auto& e : effects) input >> e.mode >> e.brightness >> e.interval >> e.partner;
-        if (roster) {
-            input >> performance.maximum >> performance.acceleration >> performance.braking >>
+        input >> performance.maximum >> performance.acceleration >> performance.braking >>
                 performance.momentum >> mount.grouped >> mount.reversed >> mount.trim;
-            for (auto& point : performance.curve) input >> point;
-            input >> performance.minimum >> performance.forward >> performance.reverse;
-        }
+        for (auto& point : performance.curve) input >> point;
+        input >> performance.minimum >> performance.forward >> performance.reverse;
         return input && performance.valid() && mount.trim >= -20 && mount.trim <= 20;
+    }
+    bool sameMotion(const Settings& other) const {
+        const auto& a = performance;
+        const auto& b = other.performance;
+        return a.maximum == b.maximum && a.acceleration == b.acceleration &&
+               a.braking == b.braking && a.momentum == b.momentum && a.curve == b.curve &&
+               a.minimum == b.minimum && a.forward == b.forward && a.reverse == b.reverse;
     }
     bool apply(SimulatedDecoder& decoder) const {
         return decoder.performance(performance) && decoder.configure(profile, routes, effects);
@@ -158,9 +163,16 @@ int main(int argc, char** argv) {
             Tick version{};
             std::string id;
             Settings settings;
-            if (input >> version >> id && settings.read(input, false) && version == control.revision &&
+            // Validate the whole snapshot before mutating either part. Motion
+            // changes require inhibition. Function edits can also apply at rest.
+            SimulatedDecoder probe(radio.bench.d, epoch);
+            const auto& prior = installed[fleet.selected];
+            if (input >> version >> id && settings.read(input) && version == control.revision &&
+                !radio.decoder.motor() && !radio.decoder.tripped() && settings.apply(probe) &&
                 radio.cab.display() != Display::uncertain &&
-                radio.decoder.configure(settings.profile, settings.routes, settings.effects)) {
+                (radio.decoder.inhibited() ? settings.apply(radio.decoder) :
+                 prior && prior->sameMotion(settings) &&
+                 radio.decoder.configure(settings.profile, settings.routes, settings.effects))) {
                 installed[fleet.selected] = settings;
                 ++control.revision;
                 std::printf("RR PROFILE %s\n", id.c_str());
@@ -219,7 +231,7 @@ int main(int argc, char** argv) {
             std::printf("RR FLEET %llu %u %d %d%s\n", static_cast<unsigned long long>(fleet.generation),
                         fleet.selected, fleet.local_stop_required, static_cast<int>(radio.loss), refreshed ? " updated" : "");
         reporter.update(radio.cab, now, &radio.decoder);
-        if (fleetMode && installed[fleet.selected])
+        if (installed[fleet.selected])
             std::printf("RR SIM inhibited=%d trip=%d demand=%d speed=%d\n",
                         radio.decoder.inhibited(), radio.decoder.tripped(), radio.decoder.demand(), radio.decoder.motor());
         else

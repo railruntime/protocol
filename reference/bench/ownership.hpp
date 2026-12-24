@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include <sstream>
 #include "link.hpp"
 #include "../cpp/menu.hpp"
 #include <string>
@@ -121,6 +122,11 @@ struct Ownership {
             if (radio.decoder.inhibited() && radio.cab.display() == Display::inhibited)
                 offer(radio, handheld ? "web" : "handheld", now);
             return;
+        }
+        if (line.rfind("drive ", 0) == 0) {
+            std::istringstream input{std::string(line.substr(6))};
+            int value;
+            if (!(input >> value) || value < -radio.decoder.limit() || value > radio.decoder.limit()) return;
         }
         send(line);
         ++revision;

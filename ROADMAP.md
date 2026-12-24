@@ -2,6 +2,8 @@
 
 ## Now
 
+Web-enabled host simulators now confirm a complete single-locomotive configuration. Exercise calibration changes during control and confirm that handoff waits for simulated standstill. On-board provisioning remains open.
+
 Run [simulated commissioning](reference/bench/README.md#commission-a-simulated-locomotive) for individual roster entries. Physical direction, speed and stopping checks remain pending board tests.
 
 Both diagnostic images report their [firmware revisions](FIRMWARE.md). Verify the console output and update workflow on isolated boards.
