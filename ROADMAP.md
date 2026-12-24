@@ -1,6 +1,8 @@
 # Shared communication roadmap
 
 ## Now
+Verify the [USB input profile](HANDHELD_INPUTS.md) across power loss on a real throttle.
+
 Exercise the [local hub process](HUB_PEER.md) across a lost reply and a fresh pairing. Define sample age and hardware replacement rules before remote enrollment.
 
 Compare the [turnout trace](TURNOUT.md) with Dispatcher before choosing a transport. Review session identity and delayed samples.
