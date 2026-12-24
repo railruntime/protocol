@@ -188,6 +188,28 @@ class Desktop(unittest.TestCase):
             b.remote(data | dict(command="drive 401"), "over")
         b.write("cab", "stop")
 
+    def test_revoked_handheld(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "policy.db"
+            Journal(path, "device", "revoke")
+            b = Bench(True, True)
+            b.handheld_revoked = Journal(path, "device").handheld_revoked
+            b.ports["host"] = BytesIO()
+            for target, command in (("decoder", "offer"), ("cab", "request"), ("cab", "claim"),
+                                    ("cab", "menu 1 1 select 0"), ("cab", "drive 1")):
+                with self.assertRaises(ValueError):
+                    b.write(target, command, revision=1)
+            b.write("cab", "stop")
+            b.write("decoder", "stop")
+            b.write("decoder", "web")
+            actor = "a"*64
+            b.parse("host", f"RR CONTROL 8 {actor} none accepted 0 none none")
+            with self.assertRaises(ValueError):
+                b.remote(dict(actor=actor, revision=8, command="handoff", expires=int(time.time()*1000)+900), "proof")
+            Journal(path, "device", "restore")
+            b.handheld_revoked = Journal(path, "device").handheld_revoked
+            b.write("decoder", "offer")
+
     def test_signed_control_gate(self):
         b = Bench(True, True)
         b.ports["host"] = BytesIO()

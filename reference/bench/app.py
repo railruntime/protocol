@@ -236,7 +236,7 @@ class RosterSync:
 
 class Journal:
     """One persistent stream per keyed host. Disk I/O never holds the cab lock."""
-    def __init__(self, path, device):
+    def __init__(self, path, device, access=None):
         self.path = path
         self.pending = queue.Queue(512)
         self.lost = 0
@@ -251,6 +251,13 @@ class Journal:
             if row[0] != device:
                 raise ValueError("Journal belongs to another bench key")
             self.stream = row[1]
+            db.execute("CREATE TABLE IF NOT EXISTS policy(peer TEXT PRIMARY KEY, revoked INTEGER NOT NULL)")
+            if access:
+                db.execute("INSERT OR REPLACE INTO policy VALUES ('handheld',?)", (access == "revoke",))
+                db.execute("INSERT INTO events(at,profile,message) VALUES (?,?,?)",
+                           (time.time_ns() // 1000000, "", "Handheld access " + access + "d"))
+            policy = db.execute("SELECT revoked FROM policy WHERE peer='handheld'").fetchone()
+            self.handheld_revoked = bool(policy and policy[0])
 
     def record(self, profile, message):
         try:
@@ -322,6 +329,7 @@ class Bench:
         self.lock = threading.Lock()
         self.writes = threading.Lock()
         self.journal = None
+        self.handheld_revoked = False
         self.moving_since = None
         self.events = deque(maxlen=100)
         self.samples = deque(maxlen=60)
@@ -570,6 +578,8 @@ class Bench:
                 result["menu"] = self.menu
             if self.web_control and self.control and result["cab"] and result["decoder"]:
                 result["control"] = self.control.copy()
+                if self.handheld_revoked:
+                    result["control"]["handheldRevoked"] = True
                 result["control"]["profileId"] = self.profile_id
                 result["control"]["outputMapping"] = True
                 result["control"]["outputEffects"] = True
@@ -672,6 +682,9 @@ class Bench:
                 c = self.control
                 if not c or (command != "stop" and data["revision"] != c["revision"]):
                     raise ValueError
+                if self.handheld_revoked and (command == "handoff" or
+                                              (command == "approve" and c["requester"] == "handheld")):
+                    raise ValueError
                 if command == "profile":
                     return self.apply_profile(data)
                 self.check_limit(command)
@@ -705,6 +718,9 @@ class Bench:
 
     def write(self, target, command, profile_id="", generation=None, revision=None):
         if target not in COMMANDS or (target in ("link", "bench") and not self.simulated):
+            raise ValueError
+        if self.handheld_revoked and ((target == "cab" and command != "stop") or
+                                      (target == "decoder" and command == "offer")):
             raise ValueError
         decision = self.web_control and target == "cab" and command in ("request", "approve", "cancel", "decline")
         if decision:
@@ -1006,6 +1022,8 @@ def main():
     parser.add_argument("--throttle")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--handheld-access", choices=("revoke", "restore"),
+                        help="change simulated handheld access at startup with --journal")
     parser.add_argument("--journal", type=Path, help="persistent local SQLite history for a web-enabled simulator")
     parser.add_argument("--web-control", action="store_true")
     parser.add_argument("--sync", metavar="ORIGIN", help="refresh exported slots from the server")
@@ -1047,15 +1065,18 @@ def main():
         server.bench = Bench(not args.decoder, args.web_control, args.fleet, roster, sync)
         if args.web_control:
             server.bench.peer_suffix = sha256(server.monitor_key).hexdigest()[:11]
+        if args.handheld_access and not args.journal:
+            parser.error("--handheld-access requires --journal")
         if args.journal:
             if not args.web_control:
                 parser.error("--journal requires --web-control")
             try:
-                server.journal = Journal(args.journal, sha256(server.monitor_key).hexdigest())
+                server.journal = Journal(args.journal, sha256(server.monitor_key).hexdigest(), args.handheld_access)
             except (ValueError, sqlite3.Error) as err:
                 parser.error(str(err))
             server.journal.start(stack)
             server.bench.journal = server.journal
+            server.bench.handheld_revoked = server.journal.handheld_revoked
             server.journal.record("", "Simulator started")
         server.bench.start(stack, args.decoder, args.throttle)
         server.server_activate()

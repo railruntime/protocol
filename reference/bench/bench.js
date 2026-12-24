@@ -463,6 +463,12 @@ function render(s) {
     $("webOffer").disabled = !d?.inhibited || d.trip || gate.offered !== "none";
     $("handoff").disabled = !active || c.demand !== 0 || moving(s);
     if (web || gate.offered === "web") $("hint").textContent = $("ownership").textContent;
+    if (gate.handheldRevoked) {
+      $("offer").disabled = $("claim").disabled = true;
+      $("requestCab").hidden = true;
+      $("peers").textContent += " · Handheld access revoked";
+      $("hint").textContent = "Handheld revoked. Use Offer to browser for web control. Local stop remains available.";
+    }
   }
   const mask = t?.functions;
   functionButtons.forEach((button, slot) => {

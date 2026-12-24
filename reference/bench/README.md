@@ -249,3 +249,9 @@ For a keyed local simulator add `--web-control --journal /private/path/yard.sqli
 A background writer retains the last 4096 events in SQLite. A bounded queue keeps storage delays off the control path. Abrupt power loss can lose pending writes. Overflow is reported on the next successful enqueue. Motion duration measures completed simulated motion intervals using the monotonic clock. An interrupted run has no inferred end. The controller type identifies an interface, not a person.
 
 Signed observations advertise a random 32-hex stream ID. The local server reads up to 32 rows after its committed sequence with GET /journal/{stream}/{after}. X-Rail-Challenge is a fresh 32-hex nonce. X-Rail-Read authenticates the bytes of `read:` followed by nonce and path. X-Rail-Proof authenticates `page:` followed by nonce, path and raw response bytes. Both use hex HMAC-SHA256 with the monitor key. Each event carries seq, at (Unix milliseconds), profile (confirmed configuration digest) and message. Reading never deletes data or renews control.
+
+### Simulated handheld revocation
+
+Stop the host and restart it with its usual key, `--web-control --journal /private/path/yard.sqlite` and `--handheld-access revoke`. Omit the access option on subsequent starts. Use `--handheld-access restore` once to re-enable the peer. New processes start without a control grant. The desktop bridge refuses handheld offers, requests, claims, functions, dial commands and transfers while revoked. Stop requests remain available. An offered browser may still claim the simulator.
+
+This rehearses a local operator policy. It depends on launching with the same journal and protects only the desktop bridge. Someone controlling the workstation can replace the file or run the simulator directly. No physical radio credentials are revoked.
