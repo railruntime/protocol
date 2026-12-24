@@ -1,6 +1,8 @@
 # Shared communication roadmap
 
 ## Now
+Exercise the [local hub process](HUB_PEER.md) across a lost reply and a fresh pairing. Define sample age and hardware replacement rules before remote enrollment.
+
 Compare the [turnout trace](TURNOUT.md) with Dispatcher before choosing a transport. Review session identity and delayed samples.
 
 Exercise the [RFID passage draft](RFID.md) with simulated repeated, unknown and missed tags. Physical reader transport remains open.

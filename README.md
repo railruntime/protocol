@@ -2,6 +2,7 @@
 
 Define transport-independent device contracts. ESP-NOW is a first candidate without assumed mesh routing. Keep logical device IDs independent of radio addresses.
 See the [turnout feedback rehearsal](TURNOUT.md) for a simulated route request, independent position feedback and block detection.
+Try the [local hub process](HUB_PEER.md) for a complete snapshot exchange with Dispatcher.
 Enable the optional [offline journal](reference/bench/README.md#offline-journal) to recover host simulator history after a server outage.
 
 
