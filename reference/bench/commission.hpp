@@ -13,12 +13,12 @@ static int commission(const Settings& settings, unsigned slot) {
         return link.cab.display() == Display::accepted && !link.decoder.inhibited() &&
                link.cab.telemetry(11);
     };
-    auto record = [](const char* stage, bool ok, const std::string& detail) {
-        std::cout << stage << '\t' << ok << '\t' << detail << '\n';
+    auto record = [](const std::string& id, const char* stage, bool ok, const std::string& detail) {
+        std::cout << id << '\t' << stage << '\t' << ok << '\t' << detail << '\n';
     };
     Link pair{1, slot};
     const bool claimed = start(pair);
-    record("Pairing", claimed, "Pre-paired simulator · authenticated claim and telemetry");
+    record("pairing.claim", "Pairing", claimed, "Pre-paired simulator · authenticated claim and telemetry");
     if (!claimed) return 0;
 
     for (unsigned i = 0; i < settings.profile.size(); ++i) {
@@ -52,36 +52,37 @@ static int commission(const Settings& settings, unsigned slot) {
                 detail += " · toggle";
             }
         }
-        record("Functions", ok && !link.decoder.outputs(), detail);
+        record("function.f" + std::to_string(i), "Functions", ok && !link.decoder.outputs(), detail);
     }
 
     const int limit = settings.performance.maximum * 10;
-    auto drive = [](Link& link, Tick& now, int demand, int expected) {
+    // Allow even a 1%/s ramp to settle without consulting the model's
+    // target. The launcher independently computes the expected magnitude.
+    auto drive = [&](Link& link, Tick& now, int demand) {
         link.send("drive " + std::to_string(demand), ++now);
-        for (int i = 0; i < 101 && link.decoder.motor() != expected; ++i) {
-            now += 1000;
-            link.advance(now);
-            link.send("keep", now);
+        if (settings.performance.momentum) {
+            for (int i = 0; i < 25; ++i) {
+                now += 4000;
+                link.advance(now);
+                link.send("keep", now);
+            }
         }
-        return !link.decoder.inhibited() && link.cab.acknowledged() == demand &&
-               link.decoder.motor() == expected;
+        return !link.decoder.inhibited() && link.cab.acknowledged() == demand;
     };
     Tick now = 20;
     const int low = std::min(100, limit);
-    const auto& perf = settings.performance;
-    const bool forward = drive(pair, now, low, perf.target(low)) && pair.decoder.motor() > 0;
-    const bool zero = drive(pair, now, 0, 0);
-    const bool reverse = zero && drive(pair, now, -low, perf.target(-low)) && pair.decoder.motor() < 0;
-    record("Direction", forward && zero && reverse, "Forward · brake to zero · reverse");
+    const bool forward = drive(pair, now, low) && pair.decoder.motor() > 0;
+    const bool zero = drive(pair, now, 0) && pair.decoder.motor() == 0;
+    const bool reverse = zero && drive(pair, now, -low) && pair.decoder.motor() < 0;
+    record("direction.sequence", "Direction", forward && zero && reverse, "Forward · brake to zero · reverse");
     for (int point : {10, 250, 500, 750, 1000}) {
         const int step = std::min(point, limit);
         for (int demand : {step, -step}) {
             Link link{1, slot};
             now = 20;
-            const bool ok = start(link) && drive(link, now, demand, perf.target(demand));
-            std::ostringstream detail;
-            detail << demand / 10 << "% demand → " << link.decoder.motor() / 10.0 << "% simulated speed";
-            record("Speed calibration", ok, detail.str());
+            const bool ok = start(link) && drive(link, now, demand);
+            record("speed." + std::to_string(demand), "Speed calibration", ok,
+                   std::to_string(link.decoder.motor()));
         }
         if (step == limit) break;
     }
@@ -92,14 +93,23 @@ static int commission(const Settings& settings, unsigned slot) {
         link.send("drive " + std::to_string(low), 20);
         link.advance(1020);
         ok = ok && link.decoder.motor() > 0;
-        if (scenario == "Cab stop") link.send("stop", 1030);
-        else if (scenario == "Local stop") link.local("stop", 1030);
+        std::string id;
+        if (scenario == "Cab stop") {
+            id = "safety.cab_stop";
+            link.send("stop", 1030);
+        }
+        else if (scenario == "Local stop") {
+            id = "safety.local_stop";
+            link.local("stop", 1030);
+        }
         else if (scenario == "Trip and clear") {
+            id = "safety.trip_clear";
             link.local("trip", 1030);
             ok = ok && link.decoder.tripped() && !link.decoder.motor();
             link.local("clear", 1040);
             ok = ok && !link.decoder.tripped();
         } else {
+            id = "safety.watchdog";
             link.loss = Link::Loss::all;
             link.send("stop", 1030);
             link.advance(10 + window - 1);
@@ -107,7 +117,7 @@ static int commission(const Settings& settings, unsigned slot) {
             link.advance(10 + window);
             ok = ok && link.engineStats.watchdog == 1;
         }
-        record("Safety", ok && link.decoder.inhibited() && !link.decoder.motor(), std::string(scenario));
+        record(id, "Safety", ok && link.decoder.inhibited() && !link.decoder.motor(), std::string(scenario));
     }
     return 0;
 }

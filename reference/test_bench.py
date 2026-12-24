@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from bench.app import Bench, Handler, load_roster, RosterSync, parse_roster
+from bench.app import expected_speed, Bench, Handler, load_roster, RosterSync, parse_roster
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -437,6 +437,15 @@ class Desktop(unittest.TestCase):
             self.assertTrue(home["decoder"]["inhibited"])
             claim()
 
+    def test_speed_reference(self):
+        entry = dict(performance=dict(maximum=65),
+                     calibration=dict(curve=[18, 50, 75, 100], minimum=6, forward=0, reverse=-10))
+        for demand, speed in [(0, 0), (10, 60), (250, 180), (-250, -162),
+                              (375, 340), (-375, -306), (650, 650), (-650, -585)]:
+            self.assertEqual(expected_speed(entry, demand), speed)
+        entry["calibration"].update(reverse=-5, curve=[25, 50, 75, 100])
+        self.assertEqual(expected_speed(entry, -250), -238)
+
     def test_single_commission(self):
         loco = dict(id="test", reportingMark="RR", roadNumber="10", classification="Switcher",
                     performance=dict(maximum=25, acceleration=1, braking=1, momentum=True),
@@ -453,7 +462,14 @@ class Desktop(unittest.TestCase):
             while not b.snapshot().get("commissioning") and time.monotonic() < deadline:
                 time.sleep(.02)
             generation = b.snapshot()["fleet"]["generation"]
-            checks = b.commission(0, generation)["checks"]
+            report = b.commission(0, generation)
+            self.assertEqual(report["suite"], "host-2")
+            self.assertEqual(len(report["simulatorId"]), 64)
+            checks = report["checks"]
+            self.assertEqual(len(set(c["id"] for c in checks)), len(checks))
+            with patch("bench.app.expected_speed", return_value=1):
+                failed = b.commission(0, generation)["checks"]
+                self.assertEqual(len([c for c in failed if not c["passed"]]), 4)
             self.assertEqual([c for c in checks if not c["passed"]], [])
             speeds = [c["detail"] for c in checks if c["stage"] == "Speed calibration"]
             self.assertEqual(len(speeds), 4)

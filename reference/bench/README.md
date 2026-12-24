@@ -59,6 +59,14 @@ The versioned `railruntime.handheld.v1` JSON document contains a `locomotives` a
 4. **Direction** checks forward, braking to zero and reverse. **Speed calibration** compares settled simulated speed with the configured model at 1% and quarter steps up to the cap in each direction. Consist trim and orientation are excluded. To change the curve, use **Devices → Speed matching** and reload the settings.
 5. **Safety** exercises cab stop, local stop, trip recovery and watchdog expiry after a dropped stop. Failed sections open automatically. Save the JSON report before changing selection or refreshing the roster. It contains the locomotive settings, UTC timestamp and observations. No result changes service status.
 
+#### Commissioning report v2
+
+Use a matching server version for imports. The host writes `railruntime.simulated-commissioning.v2`, suite `host-2`, wire version 1, the SHA-256 of the compiled simulator (`simulatorId`) and a settings digest (`configurationId`). The latter hashes compact UTF-8 JSON of profile, performance and optional calibration with recursively sorted keys. Escape U+2028 and U+2029. Labels are included. Roster names and consist mounting are excluded. These values identify inputs and builds, without authenticating the report.
+
+A failed `pairing.claim` ends the run. Successful claims require `function.f0` through `function.f7`, `direction.sequence`, `safety.cab_stop`, `safety.local_stop`, `safety.trip_clear`, `safety.watchdog` and one `speed.N` check per signed demand in tenths of a percent. Start at 10, then 250, 500, 750 and 1000, clipping at the configured maximum and stopping there. Each speed check records signed integer `actual` and `expected` in the same units.
+
+With momentum enabled the C++ runner advances 100 simulated seconds with periodic heartbeats. This allows the slowest supported ramp to settle. The Python launcher independently interpolates using exact fractions and rounds half away from zero before applying the floor and cap. Neither the settling interval nor the reference calculation uses the decoder’s target function.
+
 These checks cover the host model only. Verify motor direction, speed, output wiring and stopping on isolated hardware before operating on track.
 
 ### Drive a saved consist

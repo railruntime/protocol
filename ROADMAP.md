@@ -2,6 +2,8 @@
 
 ## Now
 
+The standalone host suite exports v2 evidence with stable check IDs, settings and executable fingerprints and an independent speed reference. Keep the server importer and suite revision aligned when changing coverage.
+
 Web-enabled host simulators now confirm a complete single-locomotive configuration. Exercise calibration changes during control and confirm that handoff waits for simulated standstill. On-board provisioning remains open.
 
 Run [simulated commissioning](reference/bench/README.md#commission-a-simulated-locomotive) for individual roster entries. Physical direction, speed and stopping checks remain pending board tests.

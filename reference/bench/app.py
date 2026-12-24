@@ -4,6 +4,7 @@ import argparse
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
 from urllib.parse import urlencode, urlsplit
 from hashlib import sha256
+from fractions import Fraction
 from collections import deque
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -49,6 +50,29 @@ def calibration_values(entry):
             any(type(c[k]) is not int or not -20 <= c[k] <= 20 for k in ("forward", "reverse"))):
         raise ValueError
     return points + [c["minimum"], c["forward"], c["reverse"]]
+
+
+def expected_speed(entry, demand):
+    """Independent exact interpolation, signed tenths, round halves away from zero."""
+    a, b, c, d, minimum, forward, reverse = calibration_values(entry)
+    knots = [0, a, b, c, d]
+    magnitude = abs(demand)
+    if not magnitude:
+        return 0
+    interval = (magnitude - 1) // 250
+    weight = Fraction(magnitude - interval * 250, 250)
+    level = knots[interval] * (1 - weight) + knots[interval + 1] * weight
+    gain = 100 + (forward if demand > 0 else reverse)
+    rounded = int(level * gain / 10 + Fraction(1, 2))
+    target = min(entry["performance"]["maximum"] * 10, max(1, minimum * 10, rounded))
+    return target if demand > 0 else -target
+
+
+def configuration_digest(entry):
+    settings = {k: entry[k] for k in ("profile", "performance", "calibration") if k in entry}
+    raw = json.dumps(settings, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    raw = raw.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    return sha256(raw.encode()).hexdigest()
 
 
 def validate_performance(perf):
@@ -676,12 +700,21 @@ class Bench:
             self.check_lock.release()
         checks = []
         for line in run.stdout.splitlines():
-            stage, passed, detail = line.split("\t")
-            checks.append(dict(stage=stage, passed=passed == "1", detail=detail))
-        if not checks:
+            identity, stage, passed, detail = line.split("\t")
+            check = dict(id=identity, stage=stage, passed=passed == "1", detail=detail)
+            if stage == "Speed calibration":
+                demand = int(identity.split(".")[1])
+                actual = int(detail)
+                expected = expected_speed(entry, demand)
+                check.update(expected=expected, actual=actual, passed=check["passed"] and actual == expected,
+                             detail=f"{demand/10:g}% demand · expected {expected/10:g}% · observed {actual/10:g}%")
+            checks.append(check)
+        if not checks or len({c["id"] for c in checks}) != len(checks):
             raise OSError
-        return dict(format="railruntime.simulated-commissioning.v1", locomotive=entry, slot=slot,
-                    simulated=True, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), checks=checks)
+        return dict(format="railruntime.simulated-commissioning.v2", locomotive=entry, slot=slot,
+                    suite="host-2", wireVersion=1, simulatorId=self.simulator_id,
+                    configurationId=configuration_digest(entry), simulated=True,
+                    timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), checks=checks)
 
     def refresh(self, entries):
         profiles = " ".join(self.roster_args(e) for e in entries)
@@ -733,6 +766,7 @@ class Bench:
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-I", cpp,
                             ROOT / "simulator.cpp", cpp / "wire.cpp", cpp / "control.cpp",
                             "-lcrypto", "-o", exe], check=True)
+            self.simulator_id = sha256(exe.read_bytes()).hexdigest()
             self.exe = exe
             profiles = [self.roster_args(e) for e in self.roster or []]
             child = stack.enter_context(subprocess.Popen([exe, str(self.fleet), *profiles], stdin=subprocess.PIPE,
