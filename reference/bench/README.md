@@ -255,3 +255,15 @@ Signed observations advertise a random 32-hex stream ID. The local server reads 
 Stop the host and restart it with its usual key, `--web-control --journal /private/path/yard.sqlite` and `--handheld-access revoke`. Omit the access option on subsequent starts. Use `--handheld-access restore` once to re-enable the peer. New processes start without a control grant. The desktop bridge refuses handheld offers, requests, claims, functions, dial commands and transfers while revoked. Stop requests remain available. An offered browser may still claim the simulator.
 
 This rehearses a local operator policy. It depends on launching with the same journal and protects only the desktop bridge. Someone controlling the workstation can replace the file or run the simulator directly. No physical radio credentials are revoked.
+
+## Linked virtual handheld
+
+A local virtual panel can use a running `--web-control` simulator once paired and bound in Devices. Use one keyed host process per locomotive. The virtual handheld and original desktop console share the same handheld peer. Use one input surface at a time. This does not enable remote control of serial hardware.
+
+The server exports `railruntime.linked-handheld.v1` with one to four entries in `locomotives`. Each contains the display name (`name`), loopback port (`port`), decoder ID (`decoderId`), simulator process identifier (`instance`) and confirmed equipment settings digest (`profileId`). These identify the expected local simulation. They carry no credentials. The file is a snapshot and cannot track roster edits or service status offline.
+
+* GET /state exposes the local process identifier as `panelInstance` on web-controlled benches. Match it, the decoder and profile before enabling input.
+* POST /command accepts JSON with target `virtual`, instance, profileId, revision and command on the trusted loopback interface. Only the current instance may accept Stop. Other commands also require current ownership revision, matching profile and enabled handheld access. Commands include offer, claim, keep, request, approve, decline, cancel, handoff, stop, `fn SLOT ON` and `dial DELTA REVERSE LIMIT`. Delta is a signed change in magnitude in thousandths, reverse is 0 or 1 and the local limit is 1–1000. The stricter of decoder and handheld limits applies.
+* The host rechecks the revision after advancing timers. Dial events use the existing cab and radio path. Request acceptance at HTTP level only indicates dispatch. Inspect subsequent feedback for ownership and actual decoder state. Closing a page does not stop a locomotive. Use Stop, verify inhibition and use the decoder's local stop if uncertain.
+
+This is a local bench interface. Only use trusted hosts and files. Browser commands from the Go server continue through the signed control interface.

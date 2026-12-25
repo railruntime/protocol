@@ -11,6 +11,7 @@ Enable the optional [offline journal](reference/bench/README.md#offline-journal)
 See [firmware identification](FIRMWARE.md) for the pairing and wireless diagnostic version report.
 
 The [desktop bench](reference/bench/README.md#browser-control-and-handoff) supports separate simulated handheld and web gateway peers, targeted transfers and independent stop requests. Physical pairing remains single-peer.
+See the [linked virtual handheld](reference/bench/README.md#linked-virtual-handheld) for local control of the same running simulators.
 
 See the [simulated RFID passage format](RFID.md) for board-free checkpoint observations.
 

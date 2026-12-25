@@ -711,6 +711,30 @@ class Bench:
             if self.ports["host"].write(line) != len(line):
                 raise OSError("short write")
 
+    def virtual(self, data):
+        """Local simulated panel. Never forward panel input to a serial port."""
+        command = data["command"]
+        if not self.simulated or not self.web_control:
+            raise ValueError
+        if command == "stop":
+            return self.write("cab", "stop")
+        revision = data["revision"]
+        if (type(revision) is not int or not 1 <= revision < 10**18 or
+                (command not in ("offer", "claim", "keep", "handoff", "request", "approve", "cancel", "decline")
+                 and not re.fullmatch(r"fn [0-7] [01]|dial -?[0-9]{1,4} [01] [1-9][0-9]{0,3}", command))):
+            raise ValueError
+        with self.writes:
+            with self.lock:
+                if (self.handheld_revoked or not self.control or self.control["revision"] != revision
+                        or not self.profile or self.profile_id != data["profileId"]):
+                    raise ValueError
+                if command.startswith("fn ") and not self.profile[int(command[3])]["enabled"]:
+                    raise ValueError
+                self.event("cab", "Virtual handheld · " + command)
+                line = f"virtual {revision} {command}\n".encode("ascii")
+            if self.ports["host"].write(line) != len(line):
+                raise OSError("short write")
+
     def check_limit(self, command):
         if self.motion_settings and command.startswith("drive "):
             if abs(int(command[6:])) > self.motion_settings["performance"]["maximum"] * 10:
@@ -967,7 +991,10 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(data)
         if self.path == "/state":
-            return self.respond(json.dumps(self.server.bench.snapshot()).encode())
+            state = self.server.bench.snapshot()
+            if "control" in state:
+                state["panelInstance"] = self.server.instance
+            return self.respond(json.dumps(state).encode())
         files = {"/": ("index.html", "text/html"), "/bench.css": ("bench.css", "text/css"),
                  "/bench.js": ("bench.js", "text/javascript"),
                  "/icon.svg": ("icon.svg", "image/svg+xml")}
@@ -1008,6 +1035,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/commission":
                 report = self.server.bench.commission(data["slot"], data.get("generation"))
                 return self.respond(json.dumps(report).encode())
+            if data["target"] == "virtual":
+                if data["instance"] != self.server.instance:
+                    raise ValueError
+                self.server.bench.virtual(data)
+                return self.respond(b"{}")
             self.server.bench.write(data["target"], data["command"], data.get("profileId", ""), data.get("generation"), data.get("revision"))
         except (KeyError, ValueError, TypeError):
             return self.send_error(400)
