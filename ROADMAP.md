@@ -1,6 +1,8 @@
 # Shared communication roadmap
 
 ## Now
+Rehearse [virtual handheld transfers](reference/bench/README.md#linked-virtual-handheld) on the local bench. Physical multi-peer enrollment remains open.
+
 Verify the [USB input profile](HANDHELD_INPUTS.md) across power loss on a real throttle.
 
 Exercise the [local hub process](HUB_PEER.md) across a lost reply and a fresh pairing. Define sample age and hardware replacement rules before remote enrollment.

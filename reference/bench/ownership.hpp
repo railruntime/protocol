@@ -64,6 +64,24 @@ struct Ownership {
         reconcile(radio, now);
     }
 
+    // Virtual input mapper already applied detent scaling. The real simulated
+    // cab owns the request sequence, decoder limits and acknowledgement.
+    void dial(Link& radio, int delta, bool reverse, int limit, Tick now) {
+        if (owner != "handheld" || radio.web || radio.decoder.inhibited() ||
+            radio.cab.display() != Display::accepted || limit < 1 || limit > 1000 ||
+            delta < -1000 || delta > 1000) return;
+        const auto* sample = radio.cab.telemetry(now);
+        if (!radio.cab.acknowledged() && (radio.decoder.motor() || !sample ||
+            sample->motion != wire::Motion::stationary)) return;
+        throttle::Inputs event{};
+        event.detents = static_cast<std::int16_t>(delta);
+        event.reverse = reverse;
+        if (auto packet = radio.cab.press(event, now, 1, std::min(limit, radio.decoder.limit())))
+            radio.deliver(radio.endpoint().packet(packet, true), now);
+        ++revision;
+        reconcile(radio, now);
+    }
+
     void navigate(Link& radio, Tick version, Tick screen, std::string_view key, int delta,
                   const control::FunctionProfile& profile, Tick now) {
         using Menu = throttle::Menu;

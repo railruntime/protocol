@@ -16,6 +16,29 @@ from tempfile import TemporaryDirectory
 
 
 class Desktop(unittest.TestCase):
+    def test_virtual_handheld_guard(self):
+        bench = Bench(True, True)
+        port = BytesIO()
+        bench.ports["host"] = port
+        bench.profile = [{"enabled": False}]
+        bench.profile_id = "p"
+        bench.control = {"revision": 3}
+        frame = dict(revision=3, profileId="p", command="dial 50 0 500")
+        for change in (dict(revision=2), dict(profileId="q"), dict(command="fn 0 1"),
+                       dict(command="claim\ncab keep"), dict(command="drive 500")):
+            with self.assertRaises(ValueError):
+                bench.virtual(frame | change)
+        bench.virtual(frame)
+        self.assertEqual(port.getvalue(), b"virtual 3 dial 50 0 500\n")
+        bench.handheld_revoked = True
+        with self.assertRaises(ValueError):
+            bench.virtual(frame)
+        bench.virtual(dict(command="stop"))
+        self.assertTrue(port.getvalue().endswith(b"cab stop\n"))
+        for target in (Bench(True), Bench(False)):
+            with self.assertRaises(ValueError):
+                target.virtual(frame)
+
     def test_journal_restart_and_identity(self):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "events.db"

@@ -211,6 +211,21 @@ int main(int argc, char** argv) {
             char direction{};
             if (input >> version >> direction >> detents && (direction == 'F' || direction == 'R'))
                 control.turn(radio, version, detents, direction == 'R', now);
+        } else if (line.rfind("virtual ", 0) == 0 && !fleetMode) {
+            // Recheck after advancing clocks, even if the HTTP snapshot matched.
+            std::istringstream input(line.substr(8));
+            Tick version{};
+            std::string action;
+            if (input >> version && version == control.revision && std::getline(input >> std::ws, action)) {
+                if (action == "offer") control.offer(radio, "handheld", now);
+                else if (action.rfind("dial ", 0) == 0) {
+                    std::istringstream dial(action.substr(5));
+                    int delta{}, limit{};
+                    bool reverse{};
+                    if (dial >> delta >> reverse >> limit)
+                        control.dial(radio, delta, reverse, limit, now);
+                } else control.command(radio, "handheld", action, now);
+            }
         } else if (line.rfind("decision ", 0) == 0) {
             std::istringstream input(line.substr(9));
             Tick version{};
